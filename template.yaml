@@ -1,0 +1,158 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  SlipSense - live winter road friction from roadside cameras.
+  Collector (Lambda + EventBridge Scheduler) -> S3 -> Prediction Lambda (WCamNet on CPU,
+  Bedrock advisory, SNS alerts) -> HTTP API -> map website on Amplify Hosting.
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Email for icy-road alerts (confirm the SNS email). Leave empty for none.
+  ModelKey:
+    Type: String
+    Default: models/wcamnet_w.pth
+    Description: S3 key of the trained model inside the data bucket.
+  BedrockModelId:
+    Type: String
+    Default: ""
+    Description: Bedrock model or inference profile id for advisories (empty = rule-based text).
+  MaxValidated:
+    Type: Number
+    Default: 20
+    Description: Max camera views WITH a friction sensor nearby scored per run (live accuracy check).
+  MaxBlindSpots:
+    Type: Number
+    Default: 20
+    Description: Max camera views WITHOUT a friction sensor scored per run (blind spots).
+  PredictMemory:
+    Type: Number
+    Default: 3008
+    Description: Prediction Lambda memory in MB (more = more CPU = faster). Max 10240 if your account allows.
+
+Conditions:
+  HasEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Globals:
+  Function:
+    Architectures: [x86_64]
+    Environment:
+      Variables:
+        BUCKET: !Ref DataBucket
+
+Resources:
+  DataBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-prediction-history
+            Prefix: predictions/history/
+            Status: Enabled
+            ExpirationInDays: 14
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: SlipSense alerts
+
+  AlertSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  CollectorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Collects Digitraffic camera images + friction labels into S3
+      CodeUri: collector/
+      Handler: lambda_function.lambda_handler
+      Runtime: python3.12
+      MemorySize: 512
+      Timeout: 300
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref DataBucket
+      Events:
+        Every15Min:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(15 minutes)
+
+  PredictFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Scores latest camera images with WCamNet on CPU, writes advisory, sends alerts
+      PackageType: Image
+      MemorySize: !Ref PredictMemory
+      Timeout: 900
+      EphemeralStorage:
+        Size: 2048
+      Environment:
+        Variables:
+          MODEL_KEY: !Ref ModelKey
+          MAX_VALIDATED: !Ref MaxValidated
+          MAX_BLIND_SPOTS: !Ref MaxBlindSpots
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          ALERT_TOPIC_ARN: !Ref AlertTopic
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref DataBucket
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel]
+              Resource: "*"
+      Events:
+        Every20Min:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: rate(20 minutes)
+    Metadata:
+      Dockerfile: inference/Dockerfile
+      DockerContext: .
+      DockerTag: v1
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowMethods: [GET]
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: Public read API for the latest predictions
+      CodeUri: api/
+      Handler: app.handler
+      Runtime: python3.12
+      MemorySize: 256
+      Timeout: 10
+      Policies:
+        - S3ReadPolicy:
+            BucketName: !Ref DataBucket
+      Events:
+        GetPredictions:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /predictions
+            Method: GET
+
+Outputs:
+  ApiUrl:
+    Description: Paste this into web/config.js
+    Value: !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com/predictions"
+  DataBucketName:
+    Description: Upload the trained model to s3://<this>/models/
+    Value: !Ref DataBucket
+  CollectorFunctionName:
+    Value: !Ref CollectorFunction
+  PredictFunctionName:
+    Value: !Ref PredictFunction

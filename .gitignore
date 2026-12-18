@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.aws-sam/
+samconfig.toml
+data/
+out/
+slipsense-dataset/
+*.pth
+*.zip
+.env

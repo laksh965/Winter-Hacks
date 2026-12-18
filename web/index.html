@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlipSense: live winter road friction from cameras</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --bg:#0b1622; --panel:#12233a; --card:#0e1c2f; --line:#1c2f48; --text:#e8f1fb; --muted:#8fa8c4;
+          --accent:#7cc6ff; --icy:#d7263d; --slip:#f4a259; --good:#2bb673; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; }
+  body { font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text);
+         display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:18px; padding:10px 18px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:22px; } header h1 span { color:var(--accent); }
+  header .tag { color:var(--muted); font-size:13px; flex:1; }
+  nav button { background:none; border:1px solid var(--line); color:var(--text); padding:7px 14px; border-radius:20px;
+               cursor:pointer; font-size:14px; margin-left:6px; }
+  nav button.on { background:var(--accent); color:#06121f; border-color:var(--accent); font-weight:600; }
+  main { flex:1; display:flex; min-height:0; }
+  aside { width:370px; padding:16px; overflow-y:auto; background:var(--panel); }
+  #map { flex:1; }
+  #compare { flex:1; overflow-y:auto; padding:22px; display:none; }
+  .card { background:var(--card); border-radius:10px; padding:14px; margin-bottom:12px; }
+  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:0 0 8px; }
+  .counts { display:flex; gap:8px; } .counts div { flex:1; text-align:center; border-radius:8px; padding:8px 0; font-size:13px; }
+  .counts b { display:block; font-size:22px; }
+  .icy { background:rgba(215,38,61,.2); } .slippery { background:rgba(244,162,89,.2); } .good { background:rgba(43,182,115,.2); }
+  .filters button { background:var(--card); border:1px solid var(--line); color:var(--text); padding:6px 10px;
+                    border-radius:8px; cursor:pointer; font-size:13px; margin:0 4px 4px 0; }
+  .filters button.on { border-color:var(--accent); color:var(--accent); }
+  .row { display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-bottom:1px solid var(--line);
+         font-size:14px; cursor:pointer; } .row:hover { color:var(--accent); }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
+  .pill { font-size:11px; padding:1px 7px; border-radius:10px; border:1px dashed var(--accent); color:var(--accent); margin-left:6px; }
+  .legend { font-size:12px; color:var(--muted); line-height:1.8; }
+  .popup img { width:280px; border-radius:6px; display:block; margin:6px 0; }
+  .popup .big { font-size:20px; font-weight:700; }
+  .stats { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:16px; }
+  .stat { background:var(--card); border-radius:10px; padding:14px 18px; min-width:170px; }
+  .stat b { display:block; font-size:28px; } .stat span { color:var(--muted); font-size:13px; }
+  .grid { display:grid; grid-template-columns: minmax(300px, 520px) 1fr; gap:16px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; }
+  svg text { fill:var(--muted); font-size:11px; }
+  footer { padding:6px 18px; font-size:12px; color:var(--muted); background:var(--panel); border-top:1px solid var(--line); }
+  footer a { color:var(--accent); }
+  .banner { background:rgba(124,198,255,.12); border:1px solid rgba(124,198,255,.35); color:var(--text);
+            border-radius:10px; padding:10px 12px; font-size:13px; margin-bottom:12px; display:none; }
+  @media (max-width:900px) { main { flex-direction:column; } aside { width:100%; max-height:45vh; } .grid { grid-template-columns:1fr; } header .tag { display:none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>❄️ Slip<span>Sense</span></h1>
+  <div class="tag">Friction sensors cover a few dozen road sites. Cameras cover hundreds. SlipSense reads road slipperiness from the camera image, so drivers get it everywhere.</div>
+  <nav><button id="tab-map" class="on">Live map</button><button id="tab-compare">Camera vs sensor</button></nav>
+</header>
+<main>
+  <aside id="side">
+    <div class="banner" id="banner"></div>
+    <div class="card"><h2>Driver advisory <small id="src"></small></h2><div id="advisory">Loading…</div>
+      <div class="legend" style="margin-top:6px">Updated <span id="updated">…</span></div></div>
+    <div class="card"><h2>Right now</h2>
+      <div class="counts">
+        <div class="icy"><b id="c-icy">–</b>icy</div>
+        <div class="slippery"><b id="c-slippery">–</b>slippery</div>
+        <div class="good"><b id="c-good">–</b>good</div>
+      </div></div>
+    <div class="card"><h2>Show</h2>
+      <div class="filters">
+        <button data-f="all" class="on">All cameras</button>
+        <button data-f="blind_spot">Blind spots only (<span id="n-blind">0</span>)</button>
+        <button data-f="validated">With sensor (<span id="n-val">0</span>)</button>
+      </div>
+      <div class="legend">A <b>blind spot</b> is a camera with no friction sensor nearby. There, SlipSense is the only friction estimate available.</div>
+    </div>
+    <div class="card"><h2>Most slippery</h2><div id="list"></div></div>
+    <div class="card legend">
+      Friction factor: 0 = ice, 1 = dry asphalt (Vaisala optical sensor scale, as in the WCamNet paper).<br>
+      <span class="dot" style="background:var(--icy)"></span>icy &lt; 0.30
+      <span class="dot" style="background:var(--slip)"></span>slippery &lt; 0.55
+      <span class="dot" style="background:var(--good)"></span>good<br>
+      Solid white ring = friction sensor nearby · dashed blue ring = blind spot
+    </div>
+  </aside>
+  <div id="map"></div>
+  <section id="compare">
+    <h2 style="margin-top:0">Is the camera right? Live check against road friction sensors</h2>
+    <p class="legend" style="font-size:14px">Every 20 minutes, SlipSense predicts friction from camera images at sites that also have an optical friction sensor.
+      The sensor values are never shown to the model at prediction time. Points on the diagonal are perfect predictions.</p>
+    <div class="stats">
+      <div class="stat"><b id="m-mae">–</b><span>mean absolute error, this run</span></div>
+      <div class="stat"><b id="m-agree">–</b><span>same icy/slippery/good level as the sensor</span></div>
+      <div class="stat"><b id="m-n">–</b><span>camera views checked</span></div>
+      <div class="stat"><b id="m-blind">–</b><span>blind-spot cameras covered</span></div>
+    </div>
+    <div class="grid">
+      <div class="card"><h2>Predicted vs sensor</h2><svg id="scatter" viewBox="0 0 420 420" width="100%"></svg></div>
+      <div>
+        <div class="card"><h2>Error over time (lower is better)</h2><svg id="trend" viewBox="0 0 600 160" width="100%"></svg></div>
+        <div class="card"><h2>Side by side</h2><table><thead><tr><th>Camera</th><th>Camera says</th><th>Sensor says</th><th>Diff</th></tr></thead>
+          <tbody id="cmp-rows"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>
+  Road camera images and weather/friction data: <a href="https://www.digitraffic.fi/en/" target="_blank" rel="noopener">Fintraffic / digitraffic.fi</a>,
+  licensed <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
+  Model based on WCamNet (Ojala &amp; Alamikkotervo, 2024). Map &copy; OpenStreetMap contributors &copy; CARTO.
+  Experimental: not an official road condition service.
+</footer>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="config.js"></script>
+<script>
+const COLORS = { icy: "#d7263d", slippery: "#f4a259", good: "#2bb673" };
+const lvl = f => f < 0.30 ? "icy" : f < 0.55 ? "slippery" : "good";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmt = v => (v === null || v === undefined) ? "–" : v;
+const $ = id => document.getElementById(id);
+
+const map = L.map("map").setView([62.5, 25.5], 6);
+L.tileLayer("https://{s}.basemap.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+  attribution: "&copy; OpenStreetMap &copy; CARTO", maxZoom: 18 }).addTo(map);
+const layer = L.layerGroup().addTo(map);
+let markers = {}, data = { cameras: [] }, filter = "all";
+
+function popup(c) {
+  const sensor = c.friction_sensor === null
+    ? `<span class="pill">blind spot</span> no friction sensor here`
+    : `Sensor: <b>${c.friction_sensor.toFixed(2)}</b> (${lvl(c.friction_sensor)})`;
+  return `<div class="popup"><b>${esc(c.name || c.preset)}</b>
+    <img src="${esc(c.image_url)}?t=${Date.now()}" alt="live road camera image">
+    <div class="big" style="color:${COLORS[c.level]}">${c.level.toUpperCase()} · ${c.friction_pred.toFixed(2)}</div>
+    ${sensor}<br>Air ${fmt(c.air_temp)} °C · Road ${fmt(c.road_temp)} °C</div>`;
+}
+
+function drawMap() {
+  layer.clearLayers(); markers = {};
+  const cams = data.cameras.filter(c => filter === "all" || c.kind === filter);
+  for (const c of cams) {
+    const blind = c.kind === "blind_spot";
+    markers[c.preset] = L.circleMarker([c.lat, c.lon], {
+      radius: blind ? 10 : 8, color: blind ? "#7cc6ff" : "#ffffff", weight: blind ? 2 : 1.5,
+      dashArray: blind ? "3 3" : null, fillColor: COLORS[c.level], fillOpacity: .9
+    }).bindPopup(popup(c), { maxWidth: 300 }).addTo(layer);
+  }
+  const list = $("list"); list.innerHTML = "";
+  for (const c of [...cams].sort((a, b) => a.friction_pred - b.friction_pred).slice(0, 10)) {
+    const row = document.createElement("div"); row.className = "row";
+    row.innerHTML = `<span><span class="dot" style="background:${COLORS[c.level]}"></span>${esc(c.name || c.preset)}${c.kind === "blind_spot" ? '<span class="pill">blind spot</span>' : ""}</span><b>${c.friction_pred.toFixed(2)}</b>`;
+    row.onclick = () => { showTab("map"); map.setView([c.lat, c.lon], 12); markers[c.preset].openPopup(); };
+    list.appendChild(row);
+  }
+  if (!cams.length) list.textContent = "No predictions yet.";
+}
+
+function drawCompare() {
+  const val = data.cameras.filter(c => c.friction_sensor !== null);
+  const acc = data.live_accuracy || {};
+  $("m-mae").textContent = acc.mae == null ? "–" : acc.mae.toFixed(3);
+  $("m-agree").textContent = acc.level_agreement == null ? "–" : Math.round(acc.level_agreement * 100) + "%";
+  $("m-n").textContent = val.length;
+  $("m-blind").textContent = data.cameras.filter(c => c.kind === "blind_spot").length;
+
+  // scatter: x = sensor, y = predicted
+  const P = 52, S = 350, X = v => P + v * S, Y = v => P + S - v * S;
+  let g = `<rect x="${P}" y="${P}" width="${S}" height="${S}" fill="none" stroke="#1c2f48"/>`;
+  for (const [a, b, col] of [[0, .30, COLORS.icy], [.30, .55, COLORS.slippery], [.55, 1, COLORS.good]])
+    g += `<rect x="${X(a)}" y="${Y(b)}" width="${(b - a) * S}" height="${(b - a) * S}" fill="${col}" opacity=".12"/>`;
+  g += `<line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="#7cc6ff" stroke-dasharray="4 4"/>`;
+  for (let t = 0; t <= 1.0001; t += .25)
+    g += `<text x="${X(t) - 8}" y="${P + S + 16}">${t.toFixed(2)}</text><text x="20" y="${Y(t) + 4}">${t.toFixed(2)}</text>`;
+  g += `<text x="${P + S / 2 - 40}" y="${P + S + 34}">sensor friction</text>`;
+  g += `<text transform="translate(12 ${P + S / 2 + 50}) rotate(-90)">camera prediction</text>`;
+  for (const c of val)
+    g += `<circle cx="${X(c.friction_sensor)}" cy="${Y(c.friction_pred)}" r="6" fill="${COLORS[c.level]}" stroke="#fff" stroke-width="1"><title>${esc(c.name)}: camera ${c.friction_pred.toFixed(2)}, sensor ${c.friction_sensor.toFixed(2)}</title></circle>`;
+  $("scatter").innerHTML = g;
+
+  // trend of MAE over runs
+  const h = (acc.history || []).filter(r => r.mae != null);
+  let t = "";
+  if (h.length > 1) {
+    const W = 600, H = 160, pad = 28, maxE = Math.max(0.3, ...h.map(r => r.mae));
+    const px = i => pad + i * (W - 2 * pad) / (h.length - 1), py = e => H - pad - e / maxE * (H - 2 * pad);
+    t += `<polyline fill="none" stroke="#7cc6ff" stroke-width="2" points="${h.map((r, i) => px(i) + "," + py(r.mae)).join(" ")}"/>`;
+    t += `<text x="4" y="${py(maxE) + 4}">${maxE.toFixed(2)}</text><text x="4" y="${py(0) + 4}">0</text>`;
+    t += `<text x="${pad}" y="${H - 6}">${new Date(h[0].t).toLocaleString()}</text><text x="${W - 170}" y="${H - 6}">${new Date(h[h.length - 1].t).toLocaleString()}</text>`;
+  } else t = `<text x="20" y="80">Builds up as the system runs (one point per 20-minute run).</text>`;
+  $("trend").innerHTML = t;
+
+  $("cmp-rows").innerHTML = val.sort((a, b) => Math.abs(b.friction_pred - b.friction_sensor) - Math.abs(a.friction_pred - a.friction_sensor))
+    .map(c => `<tr><td>${esc(c.name || c.preset)}</td>
+      <td style="color:${COLORS[c.level]}">${c.friction_pred.toFixed(2)} ${c.level}</td>
+      <td style="color:${COLORS[lvl(c.friction_sensor)]}">${c.friction_sensor.toFixed(2)} ${lvl(c.friction_sensor)}</td>
+      <td>${(c.friction_pred - c.friction_sensor >= 0 ? "+" : "") + (c.friction_pred - c.friction_sensor).toFixed(2)}</td></tr>`).join("")
+    || `<tr><td colspan="4">No sensor-paired cameras in this run.</td></tr>`;
+}
+
+async function load() {
+  try { data = await (await fetch(window.SLIPSENSE_API)).json(); }
+  catch (e) { $("advisory").textContent = "Could not reach the API."; return; }
+  data.cameras = data.cameras || [];
+  const b = $("banner");
+  if (data.status && data.status !== "ok") { b.style.display = "block"; b.textContent = data.advisory; } else b.style.display = "none";
+  $("advisory").textContent = data.advisory || "";
+  $("src").textContent = data.advisory_source === "bedrock" ? "· written by Amazon Bedrock" : "";
+  $("updated").textContent = data.generated_at ? new Date(data.generated_at).toLocaleString() : "not yet";
+  for (const lv of ["icy", "slippery", "good"]) $("c-" + lv).textContent = data.cameras.filter(c => c.level === lv).length;
+  $("n-blind").textContent = data.cameras.filter(c => c.kind === "blind_spot").length;
+  $("n-val").textContent = data.cameras.filter(c => c.kind === "validated").length;
+  drawMap(); drawCompare();
+}
+
+function showTab(t) {
+  $("tab-map").classList.toggle("on", t === "map"); $("tab-compare").classList.toggle("on", t === "compare");
+  $("map").style.display = t === "map" ? "block" : "none";
+  $("side").style.display = t === "map" ? "block" : "none";
+  $("compare").style.display = t === "compare" ? "block" : "none";
+  if (t === "map") map.invalidateSize();
+}
+$("tab-map").onclick = () => showTab("map");
+$("tab-compare").onclick = () => showTab("compare");
+document.querySelectorAll(".filters button").forEach(btn => btn.onclick = () => {
+  filter = btn.dataset.f;
+  document.querySelectorAll(".filters button").forEach(x => x.classList.toggle("on", x === btn));
+  drawMap();
+});
+if (new URLSearchParams(location.search).get("view") === "compare") showTab("compare");
+load(); setInterval(load, 60000);
+</script>
+</body>
+</html>
