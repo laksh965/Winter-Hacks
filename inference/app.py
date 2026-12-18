@@ -133,7 +133,9 @@ def select_jobs(cam_geo, fr, all_ws, radius):
     validated = []
     for cam, _, _ in C.pair_cameras(cam_geo, fr):
         paired_ids.add(cam["id"])
-        validated += [(cam, p, "validated") for p in C.active_presets(cam)]
+        presets = C.active_presets(cam)
+        if presets:
+            validated.append((cam, presets[0], "validated"))  # one view per camera station
     blind = []
     for cam in sorted(cam_geo["features"], key=lambda c: (c["geometry"]["coordinates"][1], c["id"])):
         if cam["id"] in paired_ids:
@@ -145,7 +147,10 @@ def select_jobs(cam_geo, fr, all_ws, radius):
     if len(blind) > max_blind:  # even spread south -> north
         step = len(blind) / max_blind
         blind = [blind[int(i * step)] for i in range(max_blind)]
-    validated = validated[:max_val]
+    validated.sort(key=lambda j: (j[0]["geometry"]["coordinates"][1], j[0]["id"]))
+    if len(validated) > max_val:  # even spread south -> north
+        step = len(validated) / max_val
+        validated = [validated[int(i * step)] for i in range(max_val)]
     jobs = []
     for i in range(max(len(validated), len(blind))):
         jobs += validated[i:i + 1] + blind[i:i + 1]

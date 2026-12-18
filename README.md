@@ -15,7 +15,7 @@ sensor nearby. Where a sensor *does* exist, it checks itself live against it (**
 ```mermaid
 flowchart LR
   DT[(Fintraffic Digitraffic\ncameras + weather + friction sensors)]
-  S1[EventBridge Scheduler\n15 min] --> C[Lambda: collector]
+  S1[EventBridge Scheduler\n20 min] --> C[Lambda: collector]
   DT --> C --> S3[(Amazon S3\nimages + labels)]
   S3 -->|dataset| K[Training: WCamNet-W\nfree Kaggle GPU]
   K -->|model.pth| S3

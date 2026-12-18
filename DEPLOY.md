@@ -3,7 +3,7 @@
 When you're done, you'll have a public website link for the judges, backed by a live pipeline:
 
 ```
-EventBridge Scheduler ──every 15 min──> Collector Lambda ──> S3 (images + friction labels)
+EventBridge Scheduler ──every 20 min──> Collector Lambda ──> S3 (images + friction labels)
 EventBridge Scheduler ──every 20 min──> Predict Lambda (WCamNet on CPU, container image)
                                           ├─ reads model from S3, scores latest camera images
                                           ├─ Amazon Bedrock writes the driver advisory
@@ -76,7 +76,7 @@ To redeploy later, after any code change, you only need: `sam build --use-contai
 
 **Things to check after deploying:**
 - If you entered an email, open the "AWS Notification - Subscription Confirmation" email and click **Confirm**.
-- After about 15 minutes, files should appear in S3 under `<DataBucketName>/raw/labels/`. That means the collector is running.
+- After about 20 minutes, files should appear in S3 under `<DataBucketName>/raw/labels/`. That means the collector is running.
 - Opening `ApiUrl` in a browser should show JSON. It will say "Model not deployed yet" until you upload a model, which is expected.
 
 **If you already made the collector by hand in the console:** go to **EventBridge**, then **Scheduler**, and delete your old schedule so data isn't collected twice. Then copy the old data into the new bucket:

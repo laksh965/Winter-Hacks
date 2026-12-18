@@ -78,10 +78,10 @@ Resources:
         - S3CrudPolicy:
             BucketName: !Ref DataBucket
       Events:
-        Every15Min:
+        Every20Min:
           Type: ScheduleV2
           Properties:
-            ScheduleExpression: rate(15 minutes)
+            ScheduleExpression: rate(20 minutes)
 
   PredictFunction:
     Type: AWS::Serverless::Function

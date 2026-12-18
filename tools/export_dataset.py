@@ -18,7 +18,7 @@ from data import DEFAULT_WEATHER_KEYS, load_records, split_by_station  # noqa: E
 CARD = """# SlipSense winter road friction dataset
 
 Roadside camera images from Finland paired with optical road friction sensor readings,
-collected automatically every 15 minutes by SlipSense ({start} to {end} UTC).
+collected automatically every 20 minutes by SlipSense ({start} to {end} UTC).
 
 - Images: {n_img} ({n_cam} camera views, {n_ws} road weather stations)
 - Label: `friction_factor` in 0..1 = (grip - 0.09) / (0.82 - 0.09), clipped, where `grip` is the

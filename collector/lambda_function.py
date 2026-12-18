@@ -35,6 +35,9 @@ HEADERS = {
 }
 MAX_PAIR_KM = float(os.environ.get("MAX_PAIR_KM", "1.5"))
 MAX_LABEL_AGE_MIN = float(os.environ.get("MAX_LABEL_AGE_MIN", "30"))
+# Views saved per camera station each run. 1 keeps data volume manageable
+# (~250 images per run); raise it for more data per camera.
+PRESETS_PER_CAMERA = int(os.environ.get("PRESETS_PER_CAMERA", "1"))
 # Vaisala DSC111/DSC211 "grip" range used in the paper, scaled to 0..1.
 GRIP_MIN, GRIP_MAX = 0.09, 0.82
 
@@ -69,9 +72,14 @@ def parse_time(s):
 
 
 def is_friction_sensor(sv):
+    """Numeric friction readings only.
+
+    Digitraffic exposes KITKA1/KITKA2 (friction class / status) and KITKA1_LUKU /
+    KITKA2_LUKU (the numeric grip value, "luku" = number). Only *_LUKU is the
+    continuous grip factor used as the label.
+    """
     name = (sv.get("name") or "").upper()
-    short = (sv.get("shortName") or "").upper()
-    return "KITKA" in name or "KITKA" in short
+    return name.startswith("KITKA") and name.endswith("_LUKU")
 
 
 def friction_factor(values):
@@ -177,7 +185,7 @@ def run(sink, max_images=None):
 
     jobs = []
     for cam, sid, dist in pairs:
-        for preset in active_presets(cam):
+        for preset in active_presets(cam)[:PRESETS_PER_CAMERA]:
             jobs.append((cam, preset, sid, dist))
     if max_images:
         jobs = jobs[:max_images]
@@ -218,6 +226,11 @@ def run(sink, max_images=None):
         "time": stamp, "friction_stations": len(fr), "paired_cameras": len(pairs),
         "images_saved": len(recs), "errors": len(errs),
         "friction_sensor_names": sorted({n for s in fr.values() for n in s["friction_sensors"]}),
+        "friction_factor_hist_10bins": [sum(1 for s in fr.values() if min(int(s["friction_factor"] * 10), 9) == b)
+                                        for b in range(10)],
+        "sample_station": next(({"name": s["name"], "grip": s["grip"],
+                                 "KITKA": {k: v["value"] for k, v in s["sensors"].items() if k.startswith("KITKA")}}
+                                for s in fr.values()), None),
     }
     print(json.dumps(summary))
     for e in errs[:10]:

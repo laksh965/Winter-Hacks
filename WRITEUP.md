@@ -22,7 +22,7 @@ friction estimates every 20 minutes:
 _(insert architecture diagram from README)_
 
 1. **Collect.** An EventBridge-scheduled Lambda pairs each Finnish road camera with the nearest road weather
-   station that has an optical friction sensor (≤ 1.5 km), and saves image + friction + weather to S3 every 15 minutes.
+   station that has an optical friction sensor (≤ 1.5 km), and saves image + friction + weather to S3 every 20 minutes.
 2. **Train.** WCamNet (DINOv2 foundation model + CNN + squeeze-and-excitation blocks, from a 2024 research paper),
    extended by us with weather fusion (WCamNet-W). Trained on a free Kaggle GPU with station-wise splits.
 3. **Serve.** A container-image Lambda runs the model on CPU, scores validated and blind-spot cameras, asks
