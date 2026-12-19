@@ -3,7 +3,7 @@
 FROM public.ecr.aws/lambda/python:3.12
 
 RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu \
- && pip install --no-cache-dir numpy pillow
+ && pip install --no-cache-dir --upgrade numpy pillow typing_extensions
 
 # Bake DINOv2 code + ViT-B/14 weights into the image (no GitHub access needed at runtime).
 ENV TORCH_HOME=/opt/torch
