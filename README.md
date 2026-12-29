@@ -11,7 +11,7 @@ plain-language driver advisories and email alerts. It covers **blind spots**: ca
 sensor nearby. Where a sensor *does* exist, it checks itself live against it (**Camera vs sensor** view). Anyone can also
 **check their own photo**: upload a road picture (or pull a live camera) and get a friction estimate in seconds.
 
-**Live demo:** https://main.d4moe9fslfe46.amplifyapp.com · **Live API:** https://o9zdr4mhj9.execute-api.ap-southeast-2.amazonaws.com/predictions · **Demo video:** https://youtu.be/52L8UyeOdhs · **Slides:** [docs/SlipSense.pptx](docs/SlipSense.pptx) · **Slides (PDF):** [docs/SlipSense.pdf](docs/SlipSense.pdf)
+**Live demo:** https://main.d4moe9fslfe46.amplifyapp.com · **Live API:** https://o9zdr4mhj9.execute-api.ap-southeast-2.amazonaws.com/predictions · **Demo video:** https://youtu.be/52L8UyeOdhs · **Slides (PDF):** [docs/SlipSense.pdf](docs/SlipSense.pdf)
 
 ## How it works
 
