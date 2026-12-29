@@ -38,9 +38,9 @@ docker --version
 
 ## 1. (Optional) Turn on Bedrock for AI advisories
 
-1. Go to **Amazon Bedrock**, then **Model catalog**, and open a Claude model (Haiku is cheapest and fast).
+1. Go to **Amazon Bedrock**, then **Model catalog**, and open **Amazon Nova Lite**.
 2. If it asks you to request or enable access, do that.
-3. Copy the **inference profile ID**. It usually starts with `us.anthropic.`.
+3. Copy the **inference profile ID**. In Sydney (`ap-southeast-2`) it is `apac.amazon.nova-lite-v1:0`.
 
 If your Free plan account blocks Bedrock, skip this step. The app falls back to rule-based advisory text and keeps working.
 

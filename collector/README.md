@@ -2,7 +2,7 @@
 
 > **Update:** `DEPLOY.md` now deploys this collector and the rest of the app in one go. Use it instead of steps 3 to 5 below. You still need step 2 (the laptop test).
 
-Use region **us-east-1 (N. Virginia)** for everything. It has SageMaker GPUs and Bedrock Claude, and keeping a single region makes the setup simpler.
+Use region **us-east-1 (N. Virginia)** for everything. It has SageMaker GPUs and Amazon Bedrock, and keeping a single region makes the setup simpler.
 
 ## Step 1: Request GPU quota (5 min, do it first)
 1. Open the AWS console and go to **Service Quotas**, then **AWS services**, then **Amazon SageMaker**.
@@ -48,7 +48,7 @@ To check it's working, wait about 30 minutes. You should see new files under `ra
 
 ## Step 6: Quick housekeeping
 - In **Billing**, open **Budgets** and create a cost budget with an email alert at a limit you choose (for example, half of your credits).
-- In **Amazon Bedrock**, open **Model access** and make sure a Claude model is enabled in us-east-1.
+- In **Amazon Bedrock**, open the **Model catalog** and check that Amazon Nova Lite is available in your region.
 
 ## What each run saves
 - `raw/images/<preset>/<UTC time>.jpg`: the latest image from each camera preset that's within 1.5 km of a road weather station with a friction sensor.
