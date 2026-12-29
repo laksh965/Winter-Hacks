@@ -95,6 +95,7 @@ Resources:
       Environment:
         Variables:
           MODEL_KEY: !Ref ModelKey
+          IMG_MODEL_KEY: models/wcamnet_img.pth
           MAX_VALIDATED: !Ref MaxValidated
           MAX_BLIND_SPOTS: !Ref MaxBlindSpots
           BEDROCK_MODEL_ID: !Ref BedrockModelId
@@ -113,6 +114,18 @@ Resources:
           Type: ScheduleV2
           Properties:
             ScheduleExpression: rate(20 minutes)
+        AnalyzePhoto:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /analyze
+            Method: POST
+        WarmUp:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /analyze
+            Method: GET
     Metadata:
       Dockerfile: inference/Dockerfile
       DockerContext: .
@@ -123,7 +136,8 @@ Resources:
     Properties:
       CorsConfiguration:
         AllowOrigins: ["*"]
-        AllowMethods: [GET]
+        AllowMethods: [GET, POST]
+        AllowHeaders: [content-type]
 
   ApiFunction:
     Type: AWS::Serverless::Function

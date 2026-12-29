@@ -4,105 +4,418 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SlipSense: live winter road friction from cameras</title>
+<meta name="theme-color" content="#F3F0E8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-  :root { --bg:#0b1622; --panel:#12233a; --card:#0e1c2f; --line:#1c2f48; --text:#e8f1fb; --muted:#8fa8c4;
-          --accent:#7cc6ff; --icy:#d7263d; --slip:#f4a259; --good:#2bb673; }
+  /* ---------- Tokens ---------- */
+  :root {
+    --paper:#F3F0E8;      /* page */
+    --stone:#E8E3D7;      /* tonal surface */
+    --stone-deep:#DCD5C5; /* pressed / track */
+    --ink:#1E2321;        /* text */
+    --ink-2:#5C615B;      /* secondary text */
+    --rule:rgba(30,35,33,.14);
+    --rule-strong:rgba(30,35,33,.28);
+    --accent:#2F4A5E;     /* winter slate */
+    --accent-soft:rgba(47,74,94,.08);
+    --icy:#B0302A; --slip:#C98A1B; --good:#3F7A4C;              /* fills */
+    --icy-ink:#9E2A24; --slip-ink:#8A5E0F; --good-ink:#356A41;  /* text on paper */
+    --serif:"Newsreader", "Iowan Old Style", Georgia, serif;
+    --sans:"IBM Plex Sans", -apple-system, "Segoe UI", system-ui, sans-serif;
+    --r:4px;
+    --ease:cubic-bezier(.3,.1,.2,1);
+    --t:180ms;
+  }
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; }
-  body { font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text);
-         display:flex; flex-direction:column; }
-  header { display:flex; align-items:center; gap:18px; padding:10px 18px; background:var(--panel); border-bottom:1px solid var(--line); }
-  header h1 { margin:0; font-size:22px; } header h1 span { color:var(--accent); }
-  header .tag { color:var(--muted); font-size:13px; flex:1; }
-  nav button { background:none; border:1px solid var(--line); color:var(--text); padding:7px 14px; border-radius:20px;
-               cursor:pointer; font-size:14px; margin-left:6px; }
-  nav button.on { background:var(--accent); color:#06121f; border-color:var(--accent); font-weight:600; }
+  body {
+    font:15px/1.55 var(--sans); color:var(--ink); background:var(--paper);
+    display:flex; flex-direction:column; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+  }
+  a { color:var(--accent); text-decoration-thickness:1px; text-underline-offset:2px; }
+  a:hover { text-decoration-thickness:2px; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  button { font:inherit; color:inherit; }
+  .num { font-variant-numeric:tabular-nums lining-nums; }
+
+  /* Shared type roles */
+  .label { font-size:12.5px; font-weight:500; color:var(--ink-2); letter-spacing:.01em; margin:0 0 10px; }
+  .note { font-size:13px; line-height:1.55; color:var(--ink-2); margin:0; }
+  .note b { color:var(--ink); font-weight:500; }
+  .kicker { font-size:12.5px; font-weight:500; color:var(--accent); margin:0 0 10px; letter-spacing:.01em; }
+  .display { font:500 clamp(30px, 3.4vw, 44px)/1.08 var(--serif); letter-spacing:-.018em; margin:0 0 16px; max-width:18ch; }
+  .lede { font-size:16px; line-height:1.65; color:var(--ink-2); max-width:62ch; margin:0 0 28px; }
+
+  /* ---------- Masthead ---------- */
+  .masthead {
+    display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:end; gap:8px 36px;
+    padding:20px 32px 0; border-bottom:1px solid var(--rule);
+  }
+  .wordmark { font:600 30px/1 var(--serif); letter-spacing:-.025em; margin:0 0 15px; }
+  .wordmark em { font-style:italic; font-weight:400; color:var(--accent); }
+  .standfirst { margin:0 0 15px; max-width:68ch; font-size:13.5px; line-height:1.5; color:var(--ink-2); }
+  .tabs { display:flex; gap:26px; }
+  .tabs button {
+    background:none; border:0; padding:0 0 13px; cursor:pointer; font-size:14.5px; font-weight:500;
+    color:var(--ink-2); border-bottom:2px solid transparent; margin-bottom:-1px;
+    transition:color var(--t) var(--ease), border-color var(--t) var(--ease);
+  }
+  .tabs button:hover { color:var(--ink); }
+  .tabs button.on { color:var(--ink); border-bottom-color:var(--ink); }
+
+  /* ---------- Views ---------- */
   main { flex:1; display:flex; min-height:0; }
-  aside { width:370px; padding:16px; overflow-y:auto; background:var(--panel); }
-  #map { flex:1; }
-  #compare { flex:1; overflow-y:auto; padding:22px; display:none; }
-  .card { background:var(--card); border-radius:10px; padding:14px; margin-bottom:12px; }
-  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:0 0 8px; }
-  .counts { display:flex; gap:8px; } .counts div { flex:1; text-align:center; border-radius:8px; padding:8px 0; font-size:13px; }
-  .counts b { display:block; font-size:22px; }
-  .icy { background:rgba(215,38,61,.2); } .slippery { background:rgba(244,162,89,.2); } .good { background:rgba(43,182,115,.2); }
-  .filters button { background:var(--card); border:1px solid var(--line); color:var(--text); padding:6px 10px;
-                    border-radius:8px; cursor:pointer; font-size:13px; margin:0 4px 4px 0; }
-  .filters button.on { border-color:var(--accent); color:var(--accent); }
-  .row { display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-bottom:1px solid var(--line);
-         font-size:14px; cursor:pointer; } .row:hover { color:var(--accent); }
-  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
-  .pill { font-size:11px; padding:1px 7px; border-radius:10px; border:1px dashed var(--accent); color:var(--accent); margin-left:6px; }
-  .legend { font-size:12px; color:var(--muted); line-height:1.8; }
-  .popup img { width:280px; border-radius:6px; display:block; margin:6px 0; }
-  .popup .big { font-size:20px; font-weight:700; }
-  .stats { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:16px; }
-  .stat { background:var(--card); border-radius:10px; padding:14px 18px; min-width:170px; }
-  .stat b { display:block; font-size:28px; } .stat span { color:var(--muted); font-size:13px; }
-  .grid { display:grid; grid-template-columns: minmax(300px, 520px) 1fr; gap:16px; }
-  table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
-  th { color:var(--muted); font-weight:500; }
-  svg text { fill:var(--muted); font-size:11px; }
-  footer { padding:6px 18px; font-size:12px; color:var(--muted); background:var(--panel); border-top:1px solid var(--line); }
-  footer a { color:var(--accent); }
-  .banner { background:rgba(124,198,255,.12); border:1px solid rgba(124,198,255,.35); color:var(--text);
-            border-radius:10px; padding:10px 12px; font-size:13px; margin-bottom:12px; display:none; }
-  @media (max-width:900px) { main { flex-direction:column; } aside { width:100%; max-height:45vh; } .grid { grid-template-columns:1fr; } header .tag { display:none; } }
+  #map { flex:1; background:var(--stone); }
+  #compare, #check { flex:1; overflow-y:auto; display:none; }
+  .wrap { max-width:1240px; margin:0 auto; padding:48px 32px 64px; }
+
+  /* Map column */
+  aside {
+    width:384px; flex:none; overflow-y:auto; background:var(--paper);
+    border-right:1px solid var(--rule); padding:28px 28px 32px;
+  }
+  aside > section + section { margin-top:26px; padding-top:22px; border-top:1px solid var(--rule); }
+  .banner {
+    display:none; background:var(--stone); border-left:2px solid var(--accent);
+    padding:10px 14px; font-size:13.5px; margin-bottom:22px;
+  }
+  #advisory { font:400 19px/1.42 var(--serif); margin:0 0 10px; overflow-wrap:anywhere; }
+  #src { font-weight:400; }
+
+  .counts { display:grid; grid-template-columns:repeat(3,1fr); }
+  .counts > div { padding:2px 0 2px 14px; border-left:1px solid var(--rule); font-size:13px; color:var(--ink-2); }
+  .counts > div:first-child { padding-left:0; border-left:0; }
+  .counts b { display:block; font:500 34px/1.05 var(--serif); color:var(--ink); margin-bottom:4px; font-variant-numeric:tabular-nums lining-nums; }
+  .sw { display:inline-block; width:8px; height:8px; border-radius:1px; margin-right:6px; vertical-align:1px; }
+
+  .filters { display:flex; background:var(--stone); border-radius:var(--r); padding:3px; margin-bottom:12px; }
+  .filters button {
+    flex:1; background:none; border:0; border-radius:3px; padding:7px 6px; cursor:pointer;
+    font-size:13px; color:var(--ink-2); white-space:nowrap;
+    transition:background var(--t) var(--ease), color var(--t) var(--ease), box-shadow var(--t) var(--ease);
+  }
+  .filters button:hover { color:var(--ink); }
+  .filters button.on { background:var(--paper); color:var(--ink); font-weight:500; box-shadow:0 0 0 1px var(--rule); }
+  .filters button span { color:var(--ink-2); font-weight:400; }
+
+  #list { counter-reset:rank; margin:0 -8px; }
+  .row {
+    display:grid; grid-template-columns:22px 1fr auto; align-items:baseline; gap:8px;
+    padding:8px; border-radius:3px; font-size:14px; cursor:pointer; counter-increment:rank;
+    transition:background var(--t) var(--ease);
+  }
+  .row::before { content:counter(rank, decimal-leading-zero); font-size:12px; color:var(--ink-2); font-variant-numeric:tabular-nums; }
+  .row:hover { background:var(--stone); }
+  .row .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row b { font-weight:500; font-variant-numeric:tabular-nums; }
+  .tag { font-size:11.5px; font-style:italic; color:var(--accent); margin-left:6px; white-space:nowrap; }
+  .scale { display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:10px; font-size:13px; color:var(--ink-2); }
+  .ring { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:6px; vertical-align:-1px; background:var(--stone-deep); }
+  .ring.solid { border:1.5px solid var(--ink); } .ring.dashed { border:1.5px dashed var(--accent); }
+
+  /* Leaflet popup, restyled to match */
+  .leaflet-container { font:inherit; background:var(--stone); }
+  .leaflet-popup-content-wrapper { border-radius:var(--r); background:var(--paper); color:var(--ink);
+    box-shadow:0 1px 2px rgba(30,35,33,.10), 0 8px 24px rgba(30,35,33,.14); }
+  .leaflet-popup-tip { background:var(--paper); }
+  .leaflet-popup-content { margin:14px 16px; font-size:13.5px; line-height:1.5; }
+  .leaflet-container a.leaflet-popup-close-button { color:var(--ink-2); }
+  .leaflet-control-zoom a { color:var(--ink) !important; background:var(--paper) !important; }
+  .leaflet-control-attribution { background:rgba(243,240,232,.85) !important; color:var(--ink-2); }
+  .popup b.title { font-weight:500; }
+  .popup img { width:280px; aspect-ratio:4/3; object-fit:cover; background:var(--stone); border-radius:2px; display:block; margin:8px 0 10px; }
+  .popup .big { font:500 22px/1.2 var(--serif); margin-bottom:4px; font-variant-numeric:tabular-nums; }
+  .popup .meta { color:var(--ink-2); font-variant-numeric:tabular-nums; }
+
+  /* Camera vs sensor */
+  .cmp { display:grid; grid-template-columns:minmax(260px, 340px) minmax(0,1fr); gap:56px; align-items:start; }
+  .ledger { margin:0; }
+  .ledger > div { display:grid; grid-template-columns:5.4rem 1fr; align-items:baseline; gap:18px; padding:14px 0; border-top:1px solid var(--rule); }
+  .ledger > div:last-child { border-bottom:1px solid var(--rule); }
+  .ledger dd { order:-1; margin:0; font:500 30px/1 var(--serif); font-variant-numeric:tabular-nums lining-nums; }
+  .ledger dt { font-size:13.5px; color:var(--ink-2); line-height:1.4; }
+  .charts { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:40px; }
+  figure { margin:0; }
+  figcaption { font-size:12.5px; font-weight:500; color:var(--ink-2); margin-bottom:10px; }
+  .charts svg { display:block; width:100%; height:auto; }
+  svg text { fill:var(--ink-2); font:11px var(--sans); font-variant-numeric:tabular-nums; }
+  .band { background:var(--stone); }
+  .band .wrap { padding-top:40px; padding-bottom:56px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; font-variant-numeric:tabular-nums; }
+  th { text-align:left; font-size:12.5px; font-weight:500; color:var(--ink-2); padding:0 12px 10px 0; border-bottom:1px solid var(--rule-strong); }
+  td { padding:10px 12px 10px 0; border-bottom:1px solid var(--rule); }
+  td:first-child { overflow-wrap:anywhere; }
+  .table-scroll { overflow-x:auto; }
+  th:last-child, td:last-child { text-align:right; padding-right:0; }
+  tbody tr:last-child td { border-bottom:0; }
+
+  /* Check a photo */
+  .check { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(280px,1fr); gap:56px; align-items:start; }
+  #drop {
+    background:var(--stone); border-radius:var(--r); padding:40px 24px; text-align:center; cursor:pointer;
+    color:var(--ink-2); font-size:14px; outline:1px dashed var(--rule-strong); outline-offset:-10px;
+    transition:background var(--t) var(--ease), outline-color var(--t) var(--ease);
+  }
+  #drop:hover, #drop.over { background:var(--stone-deep); outline-color:var(--accent); }
+  #drop b { color:var(--ink); font-weight:500; }
+  #drop small { font-size:12.5px; }
+  #drop img { max-width:100%; max-height:360px; border-radius:2px; display:none; margin:0 auto 12px; }
+  .temps { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:22px 0; }
+  .temps label { font-size:13px; color:var(--ink-2); }
+  .temps input {
+    display:block; width:100%; margin-top:6px; padding:9px 10px; font:inherit; font-size:15px; color:var(--ink);
+    background:var(--paper); border:1px solid var(--rule-strong); border-radius:var(--r);
+    font-variant-numeric:tabular-nums; transition:border-color var(--t) var(--ease);
+  }
+  .temps input:hover { border-color:var(--ink-2); }
+  .temps input:focus { border-color:var(--accent); outline:none; box-shadow:0 0 0 3px var(--accent-soft); }
+  .actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px 22px; margin-bottom:18px; }
+  .btn {
+    background:var(--ink); color:var(--paper); border:0; border-radius:var(--r); padding:11px 18px;
+    font-size:14px; font-weight:500; cursor:pointer; transition:background var(--t) var(--ease), transform 120ms var(--ease);
+  }
+  .btn:hover { background:var(--accent); }
+  .btn:active { transform:translateY(1px); }
+  .btn.ghost { background:none; color:var(--accent); padding:11px 0; text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:3px; }
+  .btn.ghost:hover { text-decoration-thickness:2px; }
+  .btn:disabled { background:var(--stone-deep); color:var(--ink-2); cursor:default; transform:none; }
+  .result { padding-top:0; }
+  #res-empty { font:400 18px/1.5 var(--serif); color:var(--ink-2); margin:0; }
+  #res-big { font:500 clamp(52px, 6vw, 76px)/1 var(--serif); letter-spacing:-.02em; margin-bottom:6px; font-variant-numeric:tabular-nums lining-nums; }
+  .gauge { position:relative; display:flex; height:6px; margin:26px 0 8px; }
+  .gauge span { height:100%; } .gauge span + span { margin-left:2px; }
+  .gauge i { position:absolute; top:-7px; width:2px; height:20px; background:var(--ink); transform:translateX(-1px); transition:left 300ms var(--ease); }
+  .gauge-lbl { position:relative; height:16px; font-size:11.5px; color:var(--ink-2); font-variant-numeric:tabular-nums; }
+  .gauge-lbl span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
+  .gauge-lbl span:first-child { transform:none; } .gauge-lbl span:last-child { transform:translateX(-100%); }
+  #res-level { display:block; font-size:13px; font-weight:600; letter-spacing:.08em; margin:22px 0 6px; }
+  #res-advice { font:400 19px/1.45 var(--serif); margin:0 0 16px; max-width:40ch; }
+  .fine { margin-top:28px; padding-top:14px; border-top:1px solid var(--rule); }
+
+  /* Check a photo: loading state */
+  .frame { position:relative; display:none; margin:0 auto 12px; max-width:100%; width:fit-content; border-radius:2px; overflow:hidden; }
+  .frame.on { display:block; }
+  #drop .frame img { display:block; margin:0; }
+  .busy .frame { min-width:min(100%, 320px); min-height:200px; background:var(--stone-deep); }
+  .scan { position:absolute; inset:0; display:none; background:rgba(30,35,33,.32); pointer-events:none; }
+  .scan::after {
+    content:""; position:absolute; left:0; right:0; top:0; height:34%;
+    background:linear-gradient(180deg, rgba(243,240,232,0) 0%, rgba(243,240,232,.22) 80%, rgba(243,240,232,.95) 100%);
+    border-bottom:2px solid var(--paper); animation:scan 1.8s cubic-bezier(.45,0,.55,1) infinite;
+  }
+  @keyframes scan { 0% { transform:translateY(-100%); } 100% { transform:translateY(300%); } }
+  .scan-lbl {
+    position:absolute; left:50%; bottom:14px; transform:translateX(-50%); display:flex; align-items:center; gap:9px;
+    background:rgba(30,35,33,.82); color:var(--paper); font-size:13px; font-weight:500; padding:7px 13px 7px 11px;
+    border-radius:999px; white-space:nowrap; z-index:1;
+  }
+  .busy .scan { display:block; }
+  .spin { width:14px; height:14px; flex:none; border-radius:50%; border:2px solid currentColor; border-right-color:transparent; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .busy #drop { cursor:progress; outline-color:var(--accent); }
+  .busy #drop:hover { background:var(--stone); }
+  .busy #drop-txt { opacity:.5; }
+  .temps input:disabled { opacity:.55; cursor:not-allowed; }
+
+  #res-load { display:none; }
+  .status { display:flex; align-items:center; gap:10px; font:400 18px/1.4 var(--serif); color:var(--ink); margin:0 0 12px; min-height:26px; }
+  .status .spin { color:var(--accent); }
+  .status-meta { display:flex; justify-content:space-between; gap:12px; font-size:12.5px; color:var(--ink-2); margin-bottom:6px; }
+  .bar { height:4px; background:var(--stone-deep); border-radius:2px; overflow:hidden; margin-bottom:26px; }
+  .bar i { display:block; height:100%; width:0; background:var(--accent); border-radius:2px; transition:width 260ms var(--ease); }
+  .sk { background:var(--stone); border-radius:3px; position:relative; overflow:hidden; }
+  .sk::after {
+    content:""; position:absolute; inset:0; transform:translateX(-100%);
+    background:linear-gradient(90deg, transparent, rgba(243,240,232,.75), transparent); animation:shimmer 1.4s ease-in-out infinite;
+  }
+  @keyframes shimmer { to { transform:translateX(100%); } }
+  .sk-big { width:190px; height:62px; margin-bottom:14px; }
+  .sk-line { height:12px; margin-bottom:10px; }
+  .sk-gauge { height:6px; margin:24px 0 30px; }
+
+  #res-err { display:none; border-left:2px solid var(--icy); background:rgba(176,48,42,.06); padding:14px 16px; }
+  #res-err p { margin:0 0 12px; font-size:14.5px; color:var(--icy-ink); }
+  #res-err .btn { padding:8px 14px; font-size:13.5px; }
+
+  .reveal { animation:reveal 420ms var(--ease) both; }
+  @keyframes reveal { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+  #res .gauge i { transition:left 900ms cubic-bezier(.2,.7,.2,1); }
+
+  /* ---------- Footer ---------- */
+  footer { padding:11px 32px; font-size:12px; line-height:1.6; color:var(--ink-2); border-top:1px solid var(--rule); background:var(--paper); }
+
+  /* ---------- Responsive ---------- */
+  @media (max-width:1100px) {
+    .charts { grid-template-columns:1fr; max-width:520px; }
+    .masthead { grid-template-columns:auto minmax(0,1fr); }
+    .standfirst { display:none; }
+  }
+  @media (max-width:900px) {
+    html, body { height:auto; }
+    .masthead { grid-template-columns:1fr; padding:18px 20px 0; gap:4px; }
+    .wordmark { margin-bottom:6px; }
+    .tabs { gap:20px; overflow-x:auto; }
+    .tabs button { white-space:nowrap; }
+    main { flex-direction:column; }
+    #map { order:-1; flex:none; height:58vh; }
+    aside { width:100%; border-right:0; padding:24px 20px; }
+    .wrap { padding:32px 20px 44px; }
+    .cmp, .check { grid-template-columns:1fr; gap:36px; }
+    .temps { grid-template-columns:1fr; }
+    footer { padding:14px 20px; }
+    table { font-size:13px; }
+    th, td { padding-right:8px; }
+    .filters button { white-space:normal; line-height:1.3; }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    * { transition:none !important; }
+    .scan::after, .sk::after, .reveal { animation:none !important; }
+    .scan::after { display:none; }
+    .spin { animation-duration:2.4s; }
+  }
+  @media (max-width:520px) {
+    .scan-lbl { font-size:12px; bottom:10px; max-width:calc(100% - 20px); }
+    .status { font-size:16.5px; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>❄️ Slip<span>Sense</span></h1>
-  <div class="tag">Friction sensors cover a few dozen road sites. Cameras cover hundreds. SlipSense reads road slipperiness from the camera image, so drivers get it everywhere.</div>
-  <nav><button id="tab-map" class="on">Live map</button><button id="tab-compare">Camera vs sensor</button></nav>
+<header class="masthead">
+  <h1 class="wordmark">Slip<em>Sense</em></h1>
+  <p class="standfirst">Friction sensors cover a few dozen road sites. Cameras cover hundreds. SlipSense reads road slipperiness from the camera image, so drivers get it everywhere.</p>
+  <nav class="tabs" aria-label="Views"><button id="tab-map" class="on">Live map</button><button id="tab-compare">Camera vs sensor</button><button id="tab-check">Check a photo</button></nav>
 </header>
 <main>
   <aside id="side">
     <div class="banner" id="banner"></div>
-    <div class="card"><h2>Driver advisory <small id="src"></small></h2><div id="advisory">Loading…</div>
-      <div class="legend" style="margin-top:6px">Updated <span id="updated">…</span></div></div>
-    <div class="card"><h2>Right now</h2>
+    <section>
+      <p class="label">Driver advisory <span id="src"></span></p>
+      <p id="advisory">Loading…</p>
+      <p class="note num">Updated <span id="updated">…</span></p>
+    </section>
+    <section>
+      <p class="label">Right now</p>
       <div class="counts">
-        <div class="icy"><b id="c-icy">–</b>icy</div>
-        <div class="slippery"><b id="c-slippery">–</b>slippery</div>
-        <div class="good"><b id="c-good">–</b>good</div>
-      </div></div>
-    <div class="card"><h2>Show</h2>
+        <div><b id="c-icy">–</b><span class="sw" style="background:var(--icy)"></span>icy</div>
+        <div><b id="c-slippery">–</b><span class="sw" style="background:var(--slip)"></span>slippery</div>
+        <div><b id="c-good">–</b><span class="sw" style="background:var(--good)"></span>good</div>
+      </div>
+    </section>
+    <section>
+      <p class="label">Show</p>
       <div class="filters">
         <button data-f="all" class="on">All cameras</button>
-        <button data-f="blind_spot">Blind spots only (<span id="n-blind">0</span>)</button>
-        <button data-f="validated">With sensor (<span id="n-val">0</span>)</button>
+        <button data-f="blind_spot">Blind spots <span class="num">(<span id="n-blind">0</span>)</span></button>
+        <button data-f="validated">With sensor <span class="num">(<span id="n-val">0</span>)</span></button>
       </div>
-      <div class="legend">A <b>blind spot</b> is a camera with no friction sensor nearby. There, SlipSense is the only friction estimate available.</div>
-    </div>
-    <div class="card"><h2>Most slippery</h2><div id="list"></div></div>
-    <div class="card legend">
-      Friction factor: 0 = ice, 1 = dry asphalt (Vaisala optical sensor scale, as in the WCamNet paper).<br>
-      <span class="dot" style="background:var(--icy)"></span>icy &lt; 0.30
-      <span class="dot" style="background:var(--slip)"></span>slippery &lt; 0.55
-      <span class="dot" style="background:var(--good)"></span>good<br>
-      Solid white ring = friction sensor nearby · dashed blue ring = blind spot
-    </div>
+      <p class="note">A <b>blind spot</b> is a camera with no friction sensor nearby. There, SlipSense is the only friction estimate available.</p>
+    </section>
+    <section>
+      <p class="label">Most slippery</p>
+      <div id="list"></div>
+    </section>
+    <section>
+      <p class="note">Friction factor: 0 = ice, 1 = dry asphalt (Vaisala optical sensor scale, as in the WCamNet paper).</p>
+      <div class="scale num">
+        <span><span class="sw" style="background:var(--icy)"></span>icy &lt; 0.30</span>
+        <span><span class="sw" style="background:var(--slip)"></span>slippery &lt; 0.55</span>
+        <span><span class="sw" style="background:var(--good)"></span>good</span>
+      </div>
+      <div class="scale">
+        <span><span class="ring solid"></span>friction sensor nearby</span>
+        <span><span class="ring dashed"></span>blind spot</span>
+      </div>
+    </section>
   </aside>
   <div id="map"></div>
+
   <section id="compare">
-    <h2 style="margin-top:0">Is the camera right? Live check against road friction sensors</h2>
-    <p class="legend" style="font-size:14px">Every 20 minutes, SlipSense predicts friction from camera images at sites that also have an optical friction sensor.
-      The sensor values are never shown to the model at prediction time. Points on the diagonal are perfect predictions.</p>
-    <div class="stats">
-      <div class="stat"><b id="m-mae">–</b><span>mean absolute error, this run</span></div>
-      <div class="stat"><b id="m-agree">–</b><span>same icy/slippery/good level as the sensor</span></div>
-      <div class="stat"><b id="m-n">–</b><span>camera views checked</span></div>
-      <div class="stat"><b id="m-blind">–</b><span>blind-spot cameras covered</span></div>
-    </div>
-    <div class="grid">
-      <div class="card"><h2>Predicted vs sensor</h2><svg id="scatter" viewBox="0 0 420 420" width="100%"></svg></div>
+    <div class="wrap cmp">
       <div>
-        <div class="card"><h2>Error over time (lower is better)</h2><svg id="trend" viewBox="0 0 600 160" width="100%"></svg></div>
-        <div class="card"><h2>Side by side</h2><table><thead><tr><th>Camera</th><th>Camera says</th><th>Sensor says</th><th>Diff</th></tr></thead>
+        <p class="kicker">Camera vs sensor</p>
+        <h2 class="display">Is the camera right?</h2>
+        <p class="lede">Every 20 minutes, SlipSense predicts friction from camera images at sites that also have an optical friction sensor.
+          The sensor values are never shown to the model at prediction time. Points on the diagonal are perfect predictions.</p>
+        <dl class="ledger">
+          <div><dt>mean absolute error, this run</dt><dd id="m-mae">–</dd></div>
+          <div><dt>same icy/slippery/good level as the sensor</dt><dd id="m-agree">–</dd></div>
+          <div><dt>camera views checked</dt><dd id="m-n">–</dd></div>
+          <div><dt>blind-spot cameras covered</dt><dd id="m-blind">–</dd></div>
+        </dl>
+      </div>
+      <div class="charts">
+        <figure><figcaption>Predicted vs sensor</figcaption><svg id="scatter" viewBox="0 0 420 450" role="img" aria-label="Scatter of camera prediction against sensor friction"></svg></figure>
+        <figure><figcaption>Error over time (lower is better)</figcaption><svg id="trend" viewBox="0 0 420 300" role="img" aria-label="Mean absolute error per run"></svg></figure>
+      </div>
+    </div>
+    <div class="band">
+      <div class="wrap">
+        <p class="label">Side by side, largest disagreement first</p>
+        <div class="table-scroll"><table><thead><tr><th>Camera</th><th>Camera says</th><th>Sensor says</th><th>Diff</th></tr></thead>
           <tbody id="cmp-rows"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="check">
+    <div class="wrap">
+      <p class="kicker">Check a photo</p>
+      <h2 class="display">Check any road photo</h2>
+      <p class="lede">Upload a photo of a road and SlipSense estimates its friction coefficient with the same WCamNet model that runs the live map
+        (AWS Lambda, CPU). Works best on a view along the road, like a dashcam or roadside camera.</p>
+      <div class="check">
+        <div>
+          <div id="drop" role="button" tabindex="0" aria-label="Choose a road photo">
+            <div class="frame" id="frame"><img id="preview" alt="your road photo">
+              <div class="scan" aria-hidden="true"><div class="scan-lbl"><span class="spin"></span><span id="scan-txt">Analysing…</span></div></div></div>
+            <div id="drop-txt"><b>Click to choose a photo</b> or drag one here<br><small>JPEG or PNG. It is resized in your browser and not stored.</small></div></div>
+          <input type="file" id="file" accept="image/*" hidden>
+          <div class="temps">
+            <label>Air temperature °C (optional)<input id="t-air" type="number" step="0.5" placeholder="e.g. -3"></label>
+            <label>Road temperature °C (optional)<input id="t-road" type="number" step="0.5" placeholder="e.g. -5"></label>
+          </div>
+          <div class="actions">
+            <button class="btn" id="go" disabled>Estimate friction</button>
+            <button class="btn ghost" id="sample">Try a live Finnish road camera</button>
+          </div>
+          <p class="note">A phone photo has no road weather station next to it, so by default we use the
+            <b>image-only</b> model (test MAE 0.158). Add temperatures to use the weather-fusion model instead.</p>
+        </div>
+        <div class="result" id="res-card">
+          <p class="label">Result</p>
+          <p id="res-empty">Choose a photo to see the estimate.</p>
+          <div id="res-load" aria-busy="true">
+            <p class="status" role="status" aria-live="polite"><span class="spin" aria-hidden="true"></span><span id="stage">Uploading photo…</span></p>
+            <div class="status-meta num"><span id="stage-hint">Step 1 of 3</span><span id="elapsed">0.0 s</span></div>
+            <div class="bar" role="progressbar" aria-label="Analysis progress" aria-valuemin="0" aria-valuemax="100"><i id="bar"></i></div>
+            <div aria-hidden="true">
+              <div class="sk sk-big"></div>
+              <div class="sk sk-line" style="width:62%"></div>
+              <div class="sk sk-gauge"></div>
+              <div class="sk sk-line" style="width:26%;height:10px;margin-bottom:18px"></div>
+              <div class="sk sk-line" style="width:92%"></div>
+              <div class="sk sk-line" style="width:84%"></div>
+              <div class="sk sk-line" style="width:58%"></div>
+            </div>
+          </div>
+          <div id="res-err" role="alert"><p id="err-txt"></p><button class="btn" id="retry">Try again</button></div>
+          <div id="res" style="display:none">
+            <div id="res-big">–</div>
+            <p class="note">estimated friction coefficient (0 = ice, 1 = dry asphalt)</p>
+            <div class="gauge" aria-hidden="true">
+              <span style="width:30%;background:var(--icy)"></span><span style="width:25%;background:var(--slip)"></span><span style="flex:1;background:var(--good)"></span>
+              <i id="res-mark"></i>
+            </div>
+            <div class="gauge-lbl"><span style="left:0">0 ice</span><span style="left:30%">0.30</span><span style="left:55%">0.55</span><span style="left:100%">1 dry</span></div>
+            <span id="res-level">–</span>
+            <p id="res-advice"></p>
+            <p class="note num" id="res-meta"></p>
+          </div>
+          <p class="note fine">Experimental research model, trained on Finnish road cameras. Not a safety guarantee: always drive for the conditions you see.</p>
+        </div>
       </div>
     </div>
   </section>
@@ -110,32 +423,41 @@
 <footer>
   Road camera images and weather/friction data: <a href="https://www.digitraffic.fi/en/" target="_blank" rel="noopener">Fintraffic / digitraffic.fi</a>,
   licensed <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
-  Model based on WCamNet (Ojala &amp; Alamikkotervo, 2024). Map &copy; OpenStreetMap contributors &copy; CARTO.
+  Model based on WCamNet (Ojala &amp; Alamikkotervo, 2024). Map tiles &copy; Esri, &copy; OpenStreetMap contributors.
+  <a href="slipsense-dataset.zip">Download our open dataset</a> (camera images + friction labels, CC BY 4.0).
   Experimental: not an official road condition service.
 </footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="config.js"></script>
 <script>
-const COLORS = { icy: "#d7263d", slippery: "#f4a259", good: "#2bb673" };
+// Fills for marks; darker variants for text so it stays readable on the paper background.
+const COLORS = { icy: "#B0302A", slippery: "#C98A1B", good: "#3F7A4C" };
+const INK = { icy: "#9E2A24", slippery: "#8A5E0F", good: "#356A41" };
+const C = { ink: "#1E2321", accent: "#2F4A5E", paper: "#F3F0E8", rule: "rgba(30,35,33,.18)" };
 const lvl = f => f < 0.30 ? "icy" : f < 0.55 ? "slippery" : "good";
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fmt = v => (v === null || v === undefined) ? "–" : v;
 const $ = id => document.getElementById(id);
 
 const map = L.map("map").setView([62.5, 25.5], 6);
-L.tileLayer("https://{s}.basemap.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-  attribution: "&copy; OpenStreetMap &copy; CARTO", maxZoom: 18 }).addTo(map);
+// Esri light basemap: CARTO's tile server is blocked on some networks (e.g. some Indian ISPs).
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/";
+L.tileLayer(ESRI + "World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+  attribution: "Tiles &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors", maxNativeZoom: 16, maxZoom: 18 }).addTo(map);
+map.createPane("labels").style.zIndex = 350; // place names above the base map, below the markers
+L.tileLayer(ESRI + "World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+  maxNativeZoom: 16, maxZoom: 18, pane: "labels" }).addTo(map);
 const layer = L.layerGroup().addTo(map);
 let markers = {}, data = { cameras: [] }, filter = "all";
 
 function popup(c) {
   const sensor = c.friction_sensor === null
-    ? `<span class="pill">blind spot</span> no friction sensor here`
-    : `Sensor: <b>${c.friction_sensor.toFixed(2)}</b> (${lvl(c.friction_sensor)})`;
-  return `<div class="popup"><b>${esc(c.name || c.preset)}</b>
+    ? `<span class="tag" style="margin-left:0">blind spot</span> · no friction sensor here`
+    : `Sensor: <b class="num">${c.friction_sensor.toFixed(2)}</b> (${lvl(c.friction_sensor)})`;
+  return `<div class="popup"><b class="title">${esc(c.name || c.preset)}</b>
     <img src="${esc(c.image_url)}?t=${Date.now()}" alt="live road camera image">
-    <div class="big" style="color:${COLORS[c.level]}">${c.level.toUpperCase()} · ${c.friction_pred.toFixed(2)}</div>
-    ${sensor}<br>Air ${fmt(c.air_temp)} °C · Road ${fmt(c.road_temp)} °C</div>`;
+    <div class="big" style="color:${INK[c.level]}">${c.level[0].toUpperCase() + c.level.slice(1)} · ${c.friction_pred.toFixed(2)}</div>
+    ${sensor}<div class="meta">Air ${fmt(c.air_temp)} °C · Road ${fmt(c.road_temp)} °C</div></div>`;
 }
 
 function drawMap() {
@@ -144,19 +466,22 @@ function drawMap() {
   for (const c of cams) {
     const blind = c.kind === "blind_spot";
     markers[c.preset] = L.circleMarker([c.lat, c.lon], {
-      radius: blind ? 10 : 8, color: blind ? "#7cc6ff" : "#ffffff", weight: blind ? 2 : 1.5,
-      dashArray: blind ? "3 3" : null, fillColor: COLORS[c.level], fillOpacity: .9
-    }).bindPopup(popup(c), { maxWidth: 300 }).addTo(layer);
+      radius: blind ? 9 : 7.5, color: blind ? C.accent : C.ink, weight: blind ? 2 : 1.25,
+      dashArray: blind ? "3 3" : null, fillColor: COLORS[c.level], fillOpacity: .92
+    }).bindPopup(popup(c), { maxWidth: 312 }).addTo(layer);
   }
   const list = $("list"); list.innerHTML = "";
   for (const c of [...cams].sort((a, b) => a.friction_pred - b.friction_pred).slice(0, 10)) {
     const row = document.createElement("div"); row.className = "row";
-    row.innerHTML = `<span><span class="dot" style="background:${COLORS[c.level]}"></span>${esc(c.name || c.preset)}${c.kind === "blind_spot" ? '<span class="pill">blind spot</span>' : ""}</span><b>${c.friction_pred.toFixed(2)}</b>`;
+    row.innerHTML = `<span class="name"><span class="sw" style="background:${COLORS[c.level]}"></span>${esc(c.name || c.preset)}${c.kind === "blind_spot" ? '<span class="tag">blind spot</span>' : ""}</span><b>${c.friction_pred.toFixed(2)}</b>`;
+    row.title = c.name || c.preset;
     row.onclick = () => { showTab("map"); map.setView([c.lat, c.lon], 12); markers[c.preset].openPopup(); };
     list.appendChild(row);
   }
-  if (!cams.length) list.textContent = "No predictions yet.";
+  if (!cams.length) list.innerHTML = '<p class="note" style="padding:0 8px">No predictions yet.</p>';
 }
+
+const diff = d => { d = Math.round(d * 100) / 100; return (d > 0 ? "+" : d < 0 ? "−" : "") + Math.abs(d).toFixed(2); };
 
 function drawCompare() {
   const val = data.cameras.filter(c => c.friction_sensor !== null);
@@ -168,45 +493,60 @@ function drawCompare() {
 
   // scatter: x = sensor, y = predicted
   const P = 52, S = 350, X = v => P + v * S, Y = v => P + S - v * S;
-  let g = `<rect x="${P}" y="${P}" width="${S}" height="${S}" fill="none" stroke="#1c2f48"/>`;
+  let g = "";
   for (const [a, b, col] of [[0, .30, COLORS.icy], [.30, .55, COLORS.slippery], [.55, 1, COLORS.good]])
-    g += `<rect x="${X(a)}" y="${Y(b)}" width="${(b - a) * S}" height="${(b - a) * S}" fill="${col}" opacity=".12"/>`;
-  g += `<line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="#7cc6ff" stroke-dasharray="4 4"/>`;
-  for (let t = 0; t <= 1.0001; t += .25)
-    g += `<text x="${X(t) - 8}" y="${P + S + 16}">${t.toFixed(2)}</text><text x="20" y="${Y(t) + 4}">${t.toFixed(2)}</text>`;
-  g += `<text x="${P + S / 2 - 40}" y="${P + S + 34}">sensor friction</text>`;
-  g += `<text transform="translate(12 ${P + S / 2 + 50}) rotate(-90)">camera prediction</text>`;
+    g += `<rect x="${X(a)}" y="${Y(b)}" width="${(b - a) * S}" height="${(b - a) * S}" fill="${col}" opacity=".10"/>`;
+  for (let t = 0; t <= 1.0001; t += .25) {
+    g += `<line x1="${X(t)}" y1="${P}" x2="${X(t)}" y2="${P + S}" stroke="${C.rule}" stroke-width=".5"/><line x1="${P}" y1="${Y(t)}" x2="${P + S}" y2="${Y(t)}" stroke="${C.rule}" stroke-width=".5"/>`;
+    g += `<text x="${X(t)}" y="${P + S + 18}" text-anchor="middle">${t.toFixed(2)}</text><text x="${P - 8}" y="${Y(t) + 4}" text-anchor="end">${t.toFixed(2)}</text>`;
+  }
+  g += `<line x1="${P}" y1="${P + S}" x2="${P + S}" y2="${P + S}" stroke="${C.ink}" stroke-opacity=".5"/><line x1="${P}" y1="${P}" x2="${P}" y2="${P + S}" stroke="${C.ink}" stroke-opacity=".5"/>`;
+  g += `<line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="${C.accent}" stroke-dasharray="4 4"/>`;
+  g += `<text x="${P + S / 2}" y="${P + S + 40}" text-anchor="middle">sensor friction</text>`;
+  g += `<text transform="translate(12 ${P + S / 2}) rotate(-90)" text-anchor="middle">camera prediction</text>`;
   for (const c of val)
-    g += `<circle cx="${X(c.friction_sensor)}" cy="${Y(c.friction_pred)}" r="6" fill="${COLORS[c.level]}" stroke="#fff" stroke-width="1"><title>${esc(c.name)}: camera ${c.friction_pred.toFixed(2)}, sensor ${c.friction_sensor.toFixed(2)}</title></circle>`;
+    g += `<circle cx="${X(c.friction_sensor)}" cy="${Y(c.friction_pred)}" r="5.5" fill="${COLORS[c.level]}" stroke="${C.paper}" stroke-width="1.5"><title>${esc(c.name)}: camera ${c.friction_pred.toFixed(2)}, sensor ${c.friction_sensor.toFixed(2)}</title></circle>`;
   $("scatter").innerHTML = g;
 
   // trend of MAE over runs
   const h = (acc.history || []).filter(r => r.mae != null);
   let t = "";
   if (h.length > 1) {
-    const W = 600, H = 160, pad = 28, maxE = Math.max(0.3, ...h.map(r => r.mae));
-    const px = i => pad + i * (W - 2 * pad) / (h.length - 1), py = e => H - pad - e / maxE * (H - 2 * pad);
-    t += `<polyline fill="none" stroke="#7cc6ff" stroke-width="2" points="${h.map((r, i) => px(i) + "," + py(r.mae)).join(" ")}"/>`;
-    t += `<text x="4" y="${py(maxE) + 4}">${maxE.toFixed(2)}</text><text x="4" y="${py(0) + 4}">0</text>`;
-    t += `<text x="${pad}" y="${H - 6}">${new Date(h[0].t).toLocaleString()}</text><text x="${W - 170}" y="${H - 6}">${new Date(h[h.length - 1].t).toLocaleString()}</text>`;
-  } else t = `<text x="20" y="80">Builds up as the system runs (one point per 20-minute run).</text>`;
+    const W = 420, H = 300, L = 40, R = 10, T = 12, B = 30, maxE = Math.max(0.3, ...h.map(r => r.mae));
+    const px = i => L + i * (W - L - R) / (h.length - 1), py = e => T + (H - T - B) * (1 - e / maxE);
+    for (const e of [0, maxE / 2, maxE])
+      t += `<line x1="${L}" y1="${py(e)}" x2="${W - R}" y2="${py(e)}" stroke="${e ? C.rule : C.ink}" stroke-opacity="${e ? 1 : .5}" stroke-width="${e ? .5 : 1}"/><text x="${L - 8}" y="${py(e) + 4}" text-anchor="end">${e ? e.toFixed(2) : "0"}</text>`;
+    t += `<polyline fill="none" stroke="${C.accent}" stroke-width="1.75" stroke-linejoin="round" points="${h.map((r, i) => px(i) + "," + py(r.mae)).join(" ")}"/>`;
+    const last = h[h.length - 1];
+    t += `<circle cx="${px(h.length - 1)}" cy="${py(last.mae)}" r="3.5" fill="${C.accent}"/>`;
+    const d = s => new Date(s).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    t += `<text x="${L}" y="${H - 8}">${d(h[0].t)}</text><text x="${W - R}" y="${H - 8}" text-anchor="end">${d(last.t)}</text>`;
+  } else t = `<text x="0" y="40">Builds up as the system runs (one point per 20-minute run).</text>`;
   $("trend").innerHTML = t;
 
   $("cmp-rows").innerHTML = val.sort((a, b) => Math.abs(b.friction_pred - b.friction_sensor) - Math.abs(a.friction_pred - a.friction_sensor))
     .map(c => `<tr><td>${esc(c.name || c.preset)}</td>
-      <td style="color:${COLORS[c.level]}">${c.friction_pred.toFixed(2)} ${c.level}</td>
-      <td style="color:${COLORS[lvl(c.friction_sensor)]}">${c.friction_sensor.toFixed(2)} ${lvl(c.friction_sensor)}</td>
-      <td>${(c.friction_pred - c.friction_sensor >= 0 ? "+" : "") + (c.friction_pred - c.friction_sensor).toFixed(2)}</td></tr>`).join("")
+      <td style="color:${INK[c.level]}">${c.friction_pred.toFixed(2)} ${c.level}</td>
+      <td style="color:${INK[lvl(c.friction_sensor)]}">${c.friction_sensor.toFixed(2)} ${lvl(c.friction_sensor)}</td>
+      <td>${diff(c.friction_pred - c.friction_sensor)}</td></tr>`).join("")
     || `<tr><td colspan="4">No sensor-paired cameras in this run.</td></tr>`;
 }
 
 async function load() {
-  try { data = await (await fetch(window.SLIPSENSE_API)).json(); }
-  catch (e) { $("advisory").textContent = "Could not reach the API."; return; }
+  // Use the live API when configured; otherwise (or if it is down) fall back to the
+  // latest.json snapshot published next to this page.
+  const api = window.SLIPSENSE_API && !window.SLIPSENSE_API.includes("REPLACE-ME") ? window.SLIPSENSE_API : null;
+  data = null;
+  for (const url of [api, "latest.json"].filter(Boolean)) {
+    try { const r = await fetch(url + (url === "latest.json" ? "?t=" + Date.now() : "")); if (r.ok) { data = await r.json(); break; } }
+    catch (e) { /* try the next source */ }
+  }
+  if (!data) { $("advisory").textContent = "Could not reach the API."; data = { cameras: [] }; return; }
   data.cameras = data.cameras || [];
   const b = $("banner");
   if (data.status && data.status !== "ok") { b.style.display = "block"; b.textContent = data.advisory; } else b.style.display = "none";
-  $("advisory").textContent = data.advisory || "";
+  // Station ids use underscores; let them break so long advisories wrap cleanly.
+  $("advisory").textContent = (data.advisory || "").replace(/_/g, "_\u200b");
   $("src").textContent = data.advisory_source === "bedrock" ? "· written by Amazon Bedrock" : "";
   $("updated").textContent = data.generated_at ? new Date(data.generated_at).toLocaleString() : "not yet";
   for (const lv of ["icy", "slippery", "good"]) $("c-" + lv).textContent = data.cameras.filter(c => c.level === lv).length;
@@ -216,7 +556,8 @@ async function load() {
 }
 
 function showTab(t) {
-  $("tab-map").classList.toggle("on", t === "map"); $("tab-compare").classList.toggle("on", t === "compare");
+  for (const k of ["map", "compare", "check"]) $("tab-" + k).classList.toggle("on", t === k);
+  $("check").style.display = t === "check" ? "block" : "none";
   $("map").style.display = t === "map" ? "block" : "none";
   $("side").style.display = t === "map" ? "block" : "none";
   $("compare").style.display = t === "compare" ? "block" : "none";
@@ -224,12 +565,140 @@ function showTab(t) {
 }
 $("tab-map").onclick = () => showTab("map");
 $("tab-compare").onclick = () => showTab("compare");
+$("tab-check").onclick = () => showTab("check");
 document.querySelectorAll(".filters button").forEach(btn => btn.onclick = () => {
   filter = btn.dataset.f;
   document.querySelectorAll(".filters button").forEach(x => x.classList.toggle("on", x === btn));
   drawMap();
 });
-if (new URLSearchParams(location.search).get("view") === "compare") showTab("compare");
+const view = new URLSearchParams(location.search).get("view");
+if (view === "compare" || view === "check") showTab(view);
+
+// ---- Check a photo: POST the image to /analyze on the same HTTP API ----
+const ANALYZE = (window.SLIPSENSE_API || "").replace(/\/predictions$/, "/analyze");
+fetch(ANALYZE).catch(() => {}); // warm up the model Lambda while the user picks a photo
+let photo = null, busy = false;
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function showPreview(src) { $("preview").src = src; $("frame").classList.add("on"); }
+function pick(file) {
+  if (busy || !file || !file.type.startsWith("image/")) return;
+  const img = new Image();
+  img.onload = () => {
+    const k = Math.min(1, 1024 / Math.max(img.width, img.height));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    photo = { image: cv.toDataURL("image/jpeg", 0.88) };
+    showPreview(photo.image);
+    $("drop-txt").innerHTML = "<small>Click to choose a different photo</small>";
+    analyze();
+  };
+  img.src = URL.createObjectURL(file);
+}
+$("drop").onclick = () => { if (!busy) $("file").click(); };
+$("drop").onkeydown = e => { if (!busy && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); $("file").click(); } };
+$("file").onchange = e => { pick(e.target.files[0]); e.target.value = ""; }; // allow re-picking the same file
+$("drop").ondragover = e => { e.preventDefault(); if (!busy) $("drop").classList.add("over"); };
+$("drop").ondragleave = () => $("drop").classList.remove("over");
+$("drop").ondrop = e => { e.preventDefault(); $("drop").classList.remove("over"); pick(e.dataTransfer.files[0]); };
+$("go").onclick = () => analyze();
+$("retry").onclick = () => analyze();
+$("sample").onclick = () => {
+  if (busy) return;
+  const cams = (data && data.cameras) || []; // data is briefly null while load() refreshes
+  if (!cams.length) return;
+  const c = cams[Math.floor(Math.random() * cams.length)];
+  photo = { preset: c.preset, cam: c };
+  showPreview(c.image_url + "?t=" + Date.now());
+  $("drop-txt").innerHTML = `<small>Live camera: ${esc(c.name || c.preset)}. Click to upload your own photo instead.</small>`;
+  analyze();
+};
+
+// Staged status while the request runs. Times are seconds since the request started.
+const STAGES = [
+  [0, "Uploading photo…", "Step 1 of 3"],
+  [1.5, "Analysing road surface with WCamNet…", "Step 2 of 3"],
+  [3, "Checking for snow and ice…", "Step 3 of 3"],
+  [6, "Waking up the model on AWS Lambda — the first photo can take up to 20 s", "Almost there"],
+];
+let tick = null;
+function setBusy(on) {
+  busy = on;
+  $("check").querySelector(".check").classList.toggle("busy", on);
+  $("drop").setAttribute("aria-disabled", on);
+  $("drop").tabIndex = on ? -1 : 0;
+  for (const id of ["go", "sample", "t-air", "t-road"]) $(id).disabled = on;
+  if (!on) $("go").disabled = !photo;
+}
+function startProgress() {
+  const t0 = performance.now(); let shown = -1;
+  const step = () => {
+    const s = (performance.now() - t0) / 1000;
+    let i = 0; while (i + 1 < STAGES.length && s >= STAGES[i + 1][0]) i++;
+    if (i !== shown) {
+      shown = i;
+      $("stage").textContent = STAGES[i][1]; $("stage-hint").textContent = STAGES[i][2];
+      $("scan-txt").textContent = STAGES[i][1].replace(/ —.*/, "…").replace(/……$/, "…");
+    }
+    $("elapsed").textContent = s.toFixed(1) + " s";
+    const p = 90 * (1 - Math.exp(-s / 5)); // eases toward 90% while waiting
+    $("bar").style.width = p.toFixed(1) + "%";
+    $("bar").parentElement.setAttribute("aria-valuenow", Math.round(p));
+  };
+  step(); tick = setInterval(step, 100);
+}
+function stopProgress() { clearInterval(tick); tick = null; $("bar").style.width = "100%"; $("bar").parentElement.setAttribute("aria-valuenow", 100); }
+function countUp(target, color) {
+  const el = $("res-big"); el.style.color = color;
+  if (reduceMotion) { el.textContent = "μ ≈ " + target.toFixed(2); return; }
+  const t0 = performance.now(), D = 900;
+  const f = now => {
+    const k = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = "μ ≈ " + (target * e).toFixed(2);
+    if (k < 1) requestAnimationFrame(f);
+  };
+  requestAnimationFrame(f);
+}
+
+async function analyze() {
+  if (!photo || busy) return;
+  const body = { ...photo }; delete body.cam;
+  const air = $("t-air").value, road = $("t-road").value;
+  if (air !== "") body.air_temp = Number(air);
+  if (road !== "") body.road_temp = Number(road);
+  setBusy(true);
+  $("res-empty").style.display = "none"; $("res").style.display = "none"; $("res-err").style.display = "none";
+  $("res-load").style.display = "block"; $("res-load").classList.remove("reveal"); void $("res-load").offsetWidth; $("res-load").classList.add("reveal");
+  startProgress();
+  let out = null, err = null;
+  for (let attempt = 0; attempt < 3 && !out; attempt++) {
+    try {
+      const r = await fetch(ANALYZE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) out = j; else if (r.status < 500) { err = j.error || "Request failed."; break; } else err = "The model is busy, please try again.";
+    } catch (e) { err = "Could not reach the API. Check your connection and try again."; }
+  }
+  stopProgress();
+  await new Promise(r => setTimeout(r, 220)); // let the bar visibly reach 100%
+  $("res-load").style.display = "none";
+  setBusy(false);
+  if (!out) { $("err-txt").textContent = err; $("res-err").style.display = "block"; $("res-err").classList.remove("reveal"); void $("res-err").offsetWidth; $("res-err").classList.add("reveal"); return; }
+  const res = $("res");
+  res.style.display = "block"; res.classList.remove("reveal"); void res.offsetWidth; res.classList.add("reveal");
+  const col = INK[out.level];
+  countUp(out.friction, col);
+  $("res-mark").style.left = "0%"; void $("res-mark").offsetWidth;
+  requestAnimationFrame(() => { $("res-mark").style.left = (Math.min(1, Math.max(0, out.friction)) * 100) + "%"; });
+  $("res-level").textContent = { icy: "ICY", slippery: "SLIPPERY", good: "GOOD GRIP" }[out.level];
+  $("res-level").style.color = col;
+  $("res-advice").textContent = out.advice;
+  let meta = `Model: ${out.model} · ${(out.ms / 1000).toFixed(1)} s on AWS Lambda`;
+  if (out.snow_guard) meta += ` · snow-cover check: ${Math.round(out.snow_cover * 100)}% of the road looks snow-covered, model alone said ${out.model_friction.toFixed(2)}`;
+  const c = photo.cam;
+  if (c && c.friction_sensor !== null && c.friction_sensor !== undefined)
+    meta += ` · this camera's road friction sensor reads ${c.friction_sensor.toFixed(2)} (${lvl(c.friction_sensor)})`;
+  $("res-meta").textContent = meta;
+}
 load(); setInterval(load, 60000);
 </script>
 </body>

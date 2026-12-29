@@ -1,4 +1,4 @@
-# Deploy SlipSense end to end (beginner guide)
+﻿# Deploy SlipSense end to end (beginner guide)
 
 When you're done, you'll have a public website link for the judges, backed by a live pipeline:
 
@@ -11,7 +11,7 @@ EventBridge Scheduler ──every 20 min──> Predict Lambda (WCamNet on CPU, 
                                           └─ writes predictions/latest.json to S3
 Website (AWS Amplify Hosting) ──> API Gateway (HTTP API) ──> API Lambda ──> latest.json
 ```
-Everything except the website deploys from `template.yaml` with two commands. Use region **us-east-1** throughout.
+Everything except the website deploys from `template.yaml` with two commands. Use one region throughout. Ours runs in **ap-southeast-2** (Sydney), because new AWS accounts created as an Organizations project are limited to their assigned region; use us-east-1 or any region your account allows.
 
 ---
 
@@ -33,7 +33,7 @@ docker --version
 1. In the AWS console, go to **IAM**, then **Users**, then **Create user**. Name it `slipsense-deployer`.
 2. Choose **Attach policies directly** and tick **AdministratorAccess**, then create the user.
 3. Open the user, go to the **Security credentials** tab, click **Create access key**, choose **Command Line Interface (CLI)**, and copy both keys.
-4. Run `aws configure`. Paste both keys, enter region `us-east-1`, and output format `json`.
+4. Run `aws configure`. Paste both keys, enter your region (we used `ap-southeast-2`), and output format `json`.
 5. Never commit these keys to GitHub.
 
 ## 1. (Optional) Turn on Bedrock for AI advisories
@@ -56,7 +56,7 @@ Answer the prompts like this:
 | Prompt | Answer |
 |---|---|
 | Stack Name | `slipsense` |
-| AWS Region | `us-east-1` |
+| AWS Region | `ap-southeast-2` (or your account's region) |
 | Parameter AlertEmail | your email (or press Enter for none) |
 | Parameter ModelKey | press Enter |
 | Parameter BedrockModelId | the ID from step 1, or press Enter |

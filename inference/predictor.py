@@ -26,7 +26,7 @@ class Predictor:
         img = self.tf(Image.open(io.BytesIO(image_bytes)).convert("RGB")).unsqueeze(0)
         w = None
         if self.wstats:
-            w = torch.from_numpy(weather_vector(sensors or {}, self.wstats)).unsqueeze(0)
+            w = torch.from_numpy(weather_vector(sensors or {}, self.wstats)).unsqueeze(0).to(self.device)
         return float(self.net(img.to(self.device), w)[0, 0])
 
 

@@ -1,2 +1,2 @@
-// Paste the ApiUrl output from `sam deploy` here (it ends with /predictions).
-window.SLIPSENSE_API = "https://REPLACE-ME.execute-api.us-east-1.amazonaws.com/predictions";
+// ApiUrl output from `sam deploy` (stack slipsense, ap-southeast-2). Ends with /predictions.
+window.SLIPSENSE_API = "https://o9zdr4mhj9.execute-api.ap-southeast-2.amazonaws.com/predictions";

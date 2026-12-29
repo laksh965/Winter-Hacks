@@ -9,6 +9,20 @@ slipsense/
   inference/                     CPU prediction Lambda (container image)
 ```
 
+## What we actually ran (laptop GPU)
+
+The submitted model was trained on a laptop RTX 4050 (6 GB) from collector output saved locally:
+```
+python collector/lambda_function.py --local ./collector/out        # every 20 min
+cd model
+python train.py --data ../collector/out --out ../runs --epochs 8 --img 448 --weather --workers 4 --lr 1e-4 --name wcamnet_w2
+python evaluate.py --data ../collector/out --ckpt ../runs/wcamnet_w2.pth --out ../runs/wcamnet_w2_metrics.json
+aws s3 cp ../runs/wcamnet_w2.pth s3://<DataBucketName>/models/wcamnet_w.pth
+```
+Keep `--workers` at 4 or lower on 16 GB of RAM. With 8 workers, the loaders ran out of memory in epoch 9.
+`train_cached.py` is a CPU-only alternative: it caches the frozen backbone features once, so it fits on a machine
+without a GPU.
+
 ## A. Train on Kaggle (free GPU)
 
 **1. Get the data out of S3** (on a laptop with the AWS CLI configured):

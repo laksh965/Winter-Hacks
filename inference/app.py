@@ -13,6 +13,7 @@ Env: BUCKET, MODEL_KEY (e.g. models/wcamnet_w.pth), MAX_VALIDATED (default 20),
      WEATHER_RADIUS_KM (default 5), PRESETS (optional comma list to force cameras),
      BEDROCK_MODEL_ID (optional), ALERT_TOPIC_ARN (optional)
 """
+import base64
 import json
 import os
 import time
@@ -42,6 +43,127 @@ def predictor():
             return None
         _pred = Predictor(path)
     return _pred
+
+
+_img_pred = None
+
+
+def image_predictor():
+    """Image-only model for user-uploaded photos (no weather station next to them).
+    Falls back to the fusion model with no weather inputs if it isn't uploaded."""
+    global _img_pred
+    if _img_pred is None:
+        path = "/tmp/model_img.pth"
+        try:
+            s3.download_file(BUCKET, os.environ.get("IMG_MODEL_KEY", "models/wcamnet_img.pth"), path)
+            _img_pred = Predictor(path)
+        except Exception as e:
+            print("WARN image-only model not available, using fusion model:", e)
+            return predictor()
+    return _img_pred
+
+
+ADVICE = {
+    "icy": "Very slippery, likely ice or packed snow. Drive well below the limit, keep a 6+ second gap, "
+           "brake and steer gently, and avoid the trip if you can.",
+    "slippery": "Reduced grip, likely snow, slush or wet ice in places. Slow down, keep at least a "
+                "4-second gap and brake early.",
+    "good": "Good grip, the road looks mostly dry or wet. Drive normally, but watch for shaded spots and bridges.",
+}
+
+
+def _http(code, doc):
+    return {"statusCode": code, "headers": {"Content-Type": "application/json"}, "body": json.dumps(doc)}
+
+
+def _num(v):
+    try:
+        return None if v in (None, "") else float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def snow_cover(img_bytes):
+    """Share of the road area (lower-middle of the photo) that is bright, colourless snow/ice."""
+    import io
+    import numpy as np
+    from PIL import Image
+    a = np.asarray(Image.open(io.BytesIO(img_bytes)).convert("RGB").resize((256, 256))).astype(np.int16)
+    road = a[115:, 51:205]
+    mn, mx = road.min(2), road.max(2)
+    R, G, B = road[..., 0], road[..., 1], road[..., 2]
+    chroma = mx - mn
+    white = (mn > 150) & (chroma < 40)
+    blue_white = (B >= R) & (B >= G) & (B > 160) & (mn > 95) & (chroma < 90)   # snow in shade / blue light
+    return float((white | blue_white).mean())
+
+
+# Snow-cover guard threshold. On our 2,749 labelled camera images, 0.4 flags 7.8% of
+# good-grip images (and 35.5% of slippery/icy ones); 0.3 would flag 10.4%+.
+SNOW_GUARD = 0.4
+
+
+def analyze_http(event):
+    """POST /analyze {"image": <base64 or data URL>, "air_temp"?: C, "road_temp"?: C}
+    GET  /analyze  -> loads the models (the website calls this on page load to warm up)."""
+    method = event.get("requestContext", {}).get("http", {}).get("method", "POST")
+    if method == "GET":
+        image_predictor()
+        return _http(200, {"status": "warm"})
+    t0 = time.time()
+    try:
+        body = event.get("body") or ""
+        if event.get("isBase64Encoded"):
+            body = base64.b64decode(body).decode()
+        req = json.loads(body)
+        if req.get("preset"):  # "try a live camera": fetch the Digitraffic image server-side
+            preset = str(req["preset"])
+            if not (preset.isalnum() and len(preset) <= 12):
+                return _http(400, {"error": "Bad camera id."})
+            img = C._get(f"{C.IMG}/{preset}.jpg", timeout=15)
+        else:
+            img = base64.b64decode(req["image"].split(",", 1)[-1])
+    except Exception:
+        return _http(400, {"error": "Send JSON like {\"image\": \"<base64 JPEG/PNG>\"}."})
+    if len(img) > 5_000_000:
+        return _http(413, {"error": "Image too large (max 5 MB)."})
+    air, road = _num(req.get("air_temp")), _num(req.get("road_temp"))
+    try:
+        if air is not None or road is not None:
+            model = predictor() or image_predictor()
+            sensors = {k: {"value": v} for k, v in (("ILMA", air), ("TIE_1", road)) if v is not None}
+            name = "WCamNet-W (image + your temperatures)" if model is _pred else "WCamNet (image only)"
+            f = model.predict(img, sensors)
+        else:
+            model = image_predictor()
+            name = "WCamNet (image only)" if model is _img_pred else "WCamNet-W (image, no weather)"
+            f = model.predict(img, {})
+    except Exception as e:
+        print("WARN analyze failed:", e)
+        return _http(400, {"error": "Could not read that image. Try a JPEG or PNG photo of a road."})
+    f = min(1.0, max(0.0, f))
+    # The model was trained on elevated roadside cameras; bright first-person snow photos are
+    # out of distribution and can come back as "good". Cap the estimate when the road is snow-covered.
+    model_f = f
+    try:
+        snow = snow_cover(img)
+    except Exception:
+        snow = 0.0
+    guard = False
+    if snow >= SNOW_GUARD:
+        cap = 0.45 - 0.25 * snow   # 40% snow -> 0.35 slippery, 80%+ -> icy
+        if f > cap:
+            f, guard = cap, True
+    lv = level(f)
+    advice = ADVICE[lv]
+    if guard:
+        advice = (f"About {round(snow * 100)}% of the road surface looks covered in snow or ice, so we capped the "
+                  "model's estimate. This photo looks different from the road cameras the model was trained on. ") + advice
+    if lv == "good" and road is not None and road <= 0.5:
+        advice += " Road temperature is at or below freezing, so black ice is possible."
+    return _http(200, {"friction": round(f, 3), "level": lv, "advice": advice, "model": name,
+                       "air_temp": air, "road_temp": road, "ms": int((time.time() - t0) * 1000),
+                       "model_friction": round(model_f, 3), "snow_cover": round(snow, 2), "snow_guard": guard})
 
 
 def put_json(key, doc):
@@ -178,6 +300,8 @@ def live_metrics(cams, now):
 
 
 def handler(event, context):
+    if isinstance(event, dict) and "requestContext" in event:
+        return analyze_http(event)  # photo upload from the website (HTTP API)
     t0 = time.time()
     now = datetime.now(timezone.utc)
     ws_geo = C.get_json("/api/weather/v1/stations")
