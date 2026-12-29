@@ -1,14 +1,26 @@
-# ❄️ SlipSense: live winter road friction from roadside cameras
+# ❄️ SlipSense
 
-**Problem.** Ice is invisible to drivers until it's too late, and road friction sensors are expensive.
+**Live winter road friction from ordinary roadside cameras.**
+
+[**Live demo**](https://main.d4moe9fslfe46.amplifyapp.com/) · [**Demo video**](https://youtu.be/52L8UyeOdhs) · Built for [Winter Hacks](https://www.wemakedevs.org/aws/winter) by WeMakeDevs, December 2026
+
+[![SlipSense live map of Finland with icy, slippery and good road cameras](docs/live-map.jpg)](https://main.d4moe9fslfe46.amplifyapp.com/)
+
+## The problem
+
+Ice is hard for drivers to see until it's too late, and road friction sensors are expensive.
 Finland has only a few dozen road sites with optical friction sensors, but hundreds of roadside cameras.
 
-**What SlipSense does.** Every 20 minutes it reads public road camera images, estimates **road friction
-(0 = ice, 1 = dry asphalt)** from each image with a deep learning model, and publishes a live map,
-plain-language driver advisories and email alerts. It covers **blind spots**: cameras with no friction
-sensor nearby. Where a sensor *does* exist, it checks itself live against it (**Camera vs sensor** view).
+## What SlipSense does
 
-**Live demo:** `https://<your-amplify-url>` · **Demo video:** `<link>`
+Every 20 minutes, SlipSense reads public Finnish road camera images and estimates **road friction**
+for each one with a deep learning model, from 0 (ice) to 1 (dry asphalt).
+
+- **Live map** of icy, slippery and good spots.
+- **Blind spots:** covers cameras with no friction sensor nearby, where no other friction estimate is available.
+- **Camera vs sensor:** where a sensor does exist, compares each prediction with the real reading and tracks the error over time.
+- **Check a photo** (live demo): upload any road photo and get a friction estimate.
+- **Driver advisories** in plain language, and email alerts when new icy sections appear.
 
 ## How it works
 
@@ -33,7 +45,7 @@ flowchart LR
 | Scheduling | Amazon EventBridge Scheduler |
 | Data collection, prediction, API | AWS Lambda (zip + container image via Amazon ECR) |
 | Storage (images, labels, models, predictions) | Amazon S3 |
-| Driver advisories | Amazon Bedrock (Claude), rule-based fallback |
+| Driver advisories | Amazon Bedrock, with a rule-based fallback |
 | Alerts | Amazon SNS |
 | Public API | Amazon API Gateway (HTTP API) |
 | Website | AWS Amplify Hosting |
@@ -45,28 +57,35 @@ Based on **WCamNet** ([Ojala & Alamikkotervo, 2024](https://arxiv.org/abs/2404.1
 general visual features, a small CNN "HD branch" adds fine texture, and two residual
 squeeze-and-excitation blocks regress friction.
 
-Our changes:
+What SlipSense adds:
 - **WCamNet-W, weather fusion.** Air temperature, road temperature, humidity, dew point and precipitation
   from the nearest road weather station go through a small MLP and are fused with the image features.
   The paper lists this as future work.
-- **Our own dataset.** The paper's data was never released, so we built a collector and are releasing ours (see below).
+- **A new dataset.** The paper's data was never released, so SlipSense collects its own (see below).
 - **Fixes to the original code:** the CSV column bug, training ran 1 epoch instead of 15, and CUDA was hard-coded.
   Also adds AMP, balanced sampling, best-checkpoint saving and station-wise splits.
 - **448 px input** (paper: 602) so it runs on CPU in Lambda.
 
 ## Results
-| Model | Test MAE | Test RMSE |
-|---|---|---|
-| Predict-the-mean baseline | _fill_ | |
-| WCamNet (image only) | _fill_ | _fill_ |
-| WCamNet-W (image + weather) | _fill_ | _fill_ |
-| Paper's WCamNet (their data, 2 months) | 0.150 | 0.195 |
 
-Test stations are never seen in training. The live check on the website keeps measuring error after deployment.
+| Model | Test MAE (0–1 scale, lower is better) |
+|---|---|
+| **SlipSense, image only** | **0.158** |
+| WCamNet paper, on its own data | 0.150 |
+
+The test uses road stations the model never saw in training. The paper's figure comes from a different
+dataset, so it's a reference point, not a direct comparison.
+
+**Live check:** in one run on 29 December 2026, SlipSense had an MAE of 0.177 across 20 camera views and
+matched the sensor's icy, slippery or good level in 90% of them. This changes with every run, and the live
+sites can include stations used in training, so the test result above is the fairer measure. See the latest
+numbers under **Camera vs sensor** in the [live demo](https://main.d4moe9fslfe46.amplifyapp.com/).
 
 ## Open dataset
-`tools/export_dataset.py` packages the collected images, friction labels and weather readings with
-station-wise splits and a dataset card. Released at: `<Kaggle / Hugging Face link>` under CC BY 4.0.
+
+Camera images paired with friction sensor and weather readings, split by station.
+[Download it](https://main.d4moe9fslfe46.amplifyapp.com/slipsense-dataset.zip) (561 MB, CC BY 4.0), or build your own
+copy with `tools/export_dataset.py`.
 
 ## Run it yourself
 - Deploy everything: [DEPLOY.md](DEPLOY.md)
@@ -86,5 +105,5 @@ template.yaml  AWS SAM template for the whole backend
 - Road camera images, road weather and friction data: **Fintraffic / [digitraffic.fi](https://www.digitraffic.fi/en/)**, licensed **CC BY 4.0**.
 - WCamNet architecture and original code © 2024 Risto Ojala (MIT).
 - DINOv2 © Meta Platforms (Apache 2.0).
-- Map © OpenStreetMap contributors © CARTO.
+- Map © OpenStreetMap contributors, with tiles from Esri (live demo) and CARTO (this repo).
 - SlipSense code: MIT. SlipSense is an experimental project, not an official road condition service.
