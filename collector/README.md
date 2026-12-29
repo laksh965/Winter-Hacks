@@ -22,7 +22,7 @@ The script prints a JSON summary line. Check that it shows:
 - `paired_cameras` above 0
 - a list of names under `friction_sensor_names`
 
-Images get saved to `out/raw/images/` and labels to `out/raw/labels/`. **Paste that summary line back to Claude**, because Claude can't reach Digitraffic from its own environment.
+Images get saved to `out/raw/images/` and labels to `out/raw/labels/`.
 
 ## Step 3: Create an S3 bucket
 Go to **S3**, click **Create bucket**, and name it `slipsense-data-<something-unique>`. Leave every other setting at its default.
